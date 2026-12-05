@@ -1,6 +1,6 @@
 # Mantine Lens Select Component
 
-<img alt="Mantine Lens Select" src="https://github.com/gfazioli/mantine-lens-select/blob/master/logo.jpeg" />
+<img alt="Mantine Lens Select" src="https://mantine-extensions.vercel.app/images/mantine-lens-select.jpeg" />
 
 <div align="center">
 
