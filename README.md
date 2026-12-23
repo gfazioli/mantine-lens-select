@@ -26,6 +26,12 @@ This component is created on top of the [Mantine](https://mantine.dev/) library.
 
 The [Mantine Lens Select](https://gfazioli.github.io/mantine-lens-select/) component is a fisheye/lens magnification select for React applications built with Mantine. It displays a list of items with a macOS Dock-like magnification effect on hover, where items near the cursor scale up creating an interactive and visually engaging selection experience.
 
+## Video tutorial
+
+[![Add a magnifying photo picker to your page | Mantine Extensions Tutorial 27](https://i.ytimg.com/vi/cA5HBeMeQts/maxresdefault.jpg)](https://www.youtube.com/watch?v=cA5HBeMeQts)
+
+**Add a magnifying photo picker to your page** (2:02): install Lens Select, put nine small photos of one jump of a whale in a row, make the one under the pointer three times as large with magnification, move the others aside with expandOnHover, show the photo you choose with value and onChange, let the jump play with a mouse or a finger with selectionMode, and name the row and its photos for screen readers. More in the [Mantine Extensions Tutorials](https://www.youtube.com/playlist?list=PLdYqZHmBU1Bk) playlist.
+
 ## Features
 
 - Fisheye/lens magnification effect on hover (macOS Dock-like)
