@@ -105,15 +105,23 @@ You can also pass indicator props from the parent via
 `indicatorProps`:
 
 ```tsx
-<LensSelect
-  data={data}
-  indicatorProps={{
-    color: 'red',
-    size: 10,
-    offset: 20,
-    variant: 'outline',
-  }}
-/>
+import { LensSelect } from '@gfazioli/mantine-lens-select';
+
+const data = Array.from({ length: 12 }, (_, i) => ({ value: i + 1 }));
+
+function Demo() {
+  return (
+    <LensSelect
+      data={data}
+      indicatorProps={{
+        color: 'red',
+        size: 10,
+        offset: 20,
+        variant: 'outline',
+      }}
+    />
+  );
+}
 ```
 
 ## Keyboard navigation
