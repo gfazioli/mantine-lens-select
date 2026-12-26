@@ -1,0 +1,586 @@
+# @gfazioli/mantine-lens-select
+
+> A fisheye/lens magnification select component for React applications built with Mantine. Displays items with a macOS Dock-like magnification effect on hover, supporting horizontal and vertical orientations.
+
+- Version: 1.0.23
+- Install: `npm install @gfazioli/mantine-lens-select`
+- Import: `import { LensSelect } from '@gfazioli/mantine-lens-select';`
+- Styles, required once at the root of the application, after `@mantine/core/styles.css`: `import '@gfazioli/mantine-lens-select/styles.css';`
+- Requires: @mantine/core >=9.0.0, @mantine/hooks >=9.0.0, react ^18.x || ^19.x, react-dom ^18.x || ^19.x
+- Documentation: https://gfazioli.github.io/mantine-lens-select/
+- Source: https://github.com/gfazioli/mantine-lens-select
+
+## Installation
+
+```bash
+npm install @gfazioli/mantine-lens-select
+```
+
+After installation import package styles at the root of your
+application:
+
+```tsx
+import '@gfazioli/mantine-lens-select/styles.css';
+```
+
+You can import styles within a layer
+`@layer mantine-lens-select` by importing
+`@gfazioli/mantine-lens-select/styles.layer.css` file.
+
+```tsx
+import '@gfazioli/mantine-lens-select/styles.layer.css';
+```
+
+## Usage
+
+The `LensSelect` component displays a list of items with a
+fisheye/lens magnification effect on hover — similar to
+the macOS Dock. Items near the cursor scale up, creating
+an interactive selection experience.
+
+When no `view` is provided in data items, the component
+renders default pills (rounded vertical bars). You can
+customize their appearance with `pillWidth`, `pillHeight`,
+`pillRadius`, `pillColor`, `hoverColor`, and `activeColor`
+props.
+
+```tsx
+import { LensSelect } from '@gfazioli/mantine-lens-select';
+
+function Demo() {
+  return (
+    <LensSelect count={20} />
+  );
+}
+```
+
+## Video tutorial
+
+[Add a magnifying photo picker to your page](https://www.youtube.com/watch?v=cA5HBeMeQts): Install Lens Select, put nine small photos of one jump of a whale in a row, make the one under the pointer three times as large with magnification, move the others aside with expandOnHover, show the photo you choose with value and onChange, let the jump play with a mouse or a finger with selectionMode, and name the row and its photos for screen readers.
+
+## Count mode
+
+For simple numeric selection, use the `count` prop
+instead of `data`. This generates pills automatically
+with numeric values — no array needed.
+
+Combine with `min` and `max` for a custom range,
+or use `step` for fixed increments (similar to
+Mantine's Slider API):
+
+```tsx
+// Simple: 15 pills with values 1..15
+<LensSelect count={15} />
+
+// Range: 20 pills mapped from 0 to 100
+<LensSelect count={20} min={0} max={100} />
+
+// Step: pills at 0, 10, 20, ..., 100
+<LensSelect min={0} max={100} step={10} />
+```
+
+Use `precision` to control decimal places for
+generated values.
+
+```tsx
+import { useState } from 'react';
+import { LensSelect } from '@gfazioli/mantine-lens-select';
+import { Stack, Text } from '@mantine/core';
+
+function Demo() {
+  const [simple, setSimple] = useState<string | number>(1);
+  const [range, setRange] = useState<string | number>(50);
+  const [stepped, setStepped] = useState<string | number>(0);
+
+  return (
+    <Stack gap={48}>
+      <Stack gap={32} align="center">
+        <Text size="sm" fw={500}>Simple count (1..15): {String(simple)}</Text>
+        <LensSelect count={15} value={simple} onChange={setSimple} withIndicator />
+      </Stack>
+
+      <Stack gap={32} align="center">
+        <Text size="sm" fw={500}>Range 0–100 (20 pills): {String(range)}</Text>
+        <LensSelect count={20} min={0} max={100} value={range} onChange={setRange} withIndicator />
+      </Stack>
+
+      <Stack gap={32} align="center">
+        <Text size="sm" fw={500}>Step 10 (0, 10, 20, ..., 100): {String(stepped)}</Text>
+        <LensSelect min={0} max={100} step={10} value={stepped} onChange={setStepped} withIndicator />
+      </Stack>
+    </Stack>
+  );
+}
+```
+
+## Controlled
+
+The `LensSelect` component supports both controlled and
+uncontrolled modes via `value`/`defaultValue` and
+`onChange`. Use the slider below to drive the selection
+externally:
+
+```tsx
+import { useState } from 'react';
+import { LensSelect } from '@gfazioli/mantine-lens-select';
+import { Slider, Stack, Text } from '@mantine/core';
+
+const data = Array.from({ length: 12 }, (_, i) => ({ value: i + 1 }));
+
+function Demo() {
+  const [value, setValue] = useState<string | number>(6);
+
+  return (
+    <Stack align="center" gap="xl" pt={80}>
+      <LensSelect data={data} value={value} onChange={setValue} withIndicator />
+      <Text size="sm">Selected: {String(value)}</Text>
+      <Slider
+        w={300}
+        min={1}
+        max={12}
+        step={1}
+        value={Number(value)}
+        onChange={setValue}
+        label={(v) => `Item ${v}`}
+      />
+    </Stack>
+  );
+}
+```
+
+## Variants
+
+Both `LensSelect` and `LensSelect.Indicator` support
+`default` and `outline` variants. The `outline` variant
+renders pills and indicator with borders instead of filled
+backgrounds. You can mix variants independently:
+
+```tsx
+import { LensSelect } from '@gfazioli/mantine-lens-select';
+import { Stack, Text } from '@mantine/core';
+
+const data = Array.from({ length: 10 }, (_, i) => ({ value: i + 1 }));
+
+function Demo() {
+  return (
+    <Stack align="center" gap={60}>
+      <Stack align="center" gap="xl">
+        <Text size="sm" fw={500}>Default variant</Text>
+        <LensSelect data={data} />
+      </Stack>
+
+      <Stack align="center" gap="xl">
+        <Text size="sm" fw={500}>Outline variant</Text>
+        <LensSelect data={data} variant="outline" />
+      </Stack>
+
+      <Stack align="center" gap="xl">
+        <Text size="sm" fw={500}>Outline variant with outline indicator</Text>
+        <LensSelect data={data} variant="outline" withIndicator={false}>
+          <LensSelect.Indicator variant="outline" />
+        </LensSelect>
+      </Stack>
+
+      <Stack align="center" gap="xl">
+        <Text size="sm" fw={500}>Default variant with outline indicator</Text>
+        <LensSelect data={data} withIndicator={false}>
+          <LensSelect.Indicator variant="outline" />
+        </LensSelect>
+      </Stack>
+    </Stack>
+  );
+}
+```
+
+## LensSelect.Indicator
+
+The indicator is a compound component that shows a dot
+below the selected item. It can be used automatically
+via `withIndicator` prop or explicitly as a child with
+its own props (`color`, `size`, `offset`, `variant`):
+
+```tsx
+import { LensSelect } from '@gfazioli/mantine-lens-select';
+
+const data = Array.from({ length: 12 }, (_, i) => ({ value: i + 1 }));
+
+function Demo() {
+  return (
+    <LensSelect data={data} withIndicator={false}>
+      <LensSelect.Indicator />
+    </LensSelect>
+  );
+}
+```
+
+You can also pass indicator props from the parent via
+`indicatorProps`:
+
+```tsx
+import { LensSelect } from '@gfazioli/mantine-lens-select';
+
+const data = Array.from({ length: 12 }, (_, i) => ({ value: i + 1 }));
+
+function Demo() {
+  return (
+    <LensSelect
+      data={data}
+      indicatorProps={{
+        color: 'red',
+        size: 10,
+        offset: 20,
+        variant: 'outline',
+      }}
+    />
+  );
+}
+```
+
+## Keyboard navigation
+
+The component is fully operable from the keyboard. Focus lands on the track itself — a single tab
+stop, regardless of how many items it holds — and the arrow keys move the selection from there:
+
+- **Arrow Left / Arrow Right** — previous / next item, in horizontal orientation
+- **Arrow Up / Arrow Down** — previous / next item, in vertical orientation
+- **Home** — jump to the first item
+- **End** — jump to the last item
+
+The track is a `listbox` and each item an `option`, with the active one advertised through
+`aria-activedescendant`, so screen readers announce the selection as it moves. The items are
+deliberately not individual tab stops: that keeps the tab order of a page with several selects
+predictable.
+
+## Use Cases
+
+### macOS Dock
+
+Use `renderItem` with custom icons and a `Paper`
+container to recreate the macOS Dock experience:
+
+```tsx
+import { useState } from 'react';
+import { LensSelect } from '@gfazioli/mantine-lens-select';
+import { Box, Paper, Stack, Text } from '@mantine/core';
+
+const apps = [
+  { value: 'finder', view: '📁' },
+  { value: 'safari', view: '🧭' },
+  { value: 'mail', view: '📧' },
+  { value: 'photos', view: '📷' },
+  { value: 'music', view: '🎵' },
+  { value: 'calendar', view: '📅' },
+  { value: 'notes', view: '📝' },
+  { value: 'settings', view: '⚙️' },
+  { value: 'terminal', view: '🖥️' },
+  { value: 'appstore', view: '🛒' },
+];
+
+function Demo() {
+  const [active, setActive] = useState<string | number>('finder');
+
+  return (
+    <Stack align="center" gap="md">
+      <Paper
+        px="lg"
+        pt="md"
+        pb="sm"
+        radius="lg"
+        withBorder
+        style={{
+          backgroundColor: 'light-dark(color-mix(in srgb, var(--mantine-color-gray-3) 60%, transparent), color-mix(in srgb, var(--mantine-color-gray-8) 20%, transparent))',
+          borderColor: 'light-dark(var(--mantine-color-gray-4), var(--mantine-color-gray-7))',
+          backdropFilter: 'blur(20px)',
+        }}
+      >
+        <LensSelect
+          data={apps}
+          value={active}
+          onChange={setActive}
+          itemSize={48}
+          gap={4}
+          magnification={2.5}
+          lensRange={3}
+          expandOnHover
+          transitionDuration={0}
+          easing="linear"
+          renderItem={(item, { active }) => (
+            <Box
+              style={{
+                width: '100%',
+                height: '100%',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                borderRadius: 10,
+                background: active ? 'var(--mantine-color-blue-6)' : 'light-dark(var(--mantine-color-blue-1), var(--mantine-color-gray-8))',
+                fontSize: 24,
+                lineHeight: 1,
+                cursor: 'pointer',
+              }}
+            >
+              {item.view}
+            </Box>
+          )}
+          indicatorProps={{ size: 4, offset: 8 }}
+        />
+      </Paper>
+      <Text size="xs" c="dimmed">Active: {String(active)}</Text>
+    </Stack>
+  );
+}
+```
+
+### Weekday Selector
+
+Use `data` with custom `view` to build a day picker.
+Weekend days (Sat, Sun) are highlighted in red — both
+the label text and the active indicator color change
+dynamically based on the selected value:
+
+```tsx
+import { useState } from 'react';
+import { LensSelect, type LensSelectItem } from '@gfazioli/mantine-lens-select';
+import { Stack, Text } from '@mantine/core';
+
+const DAYS: LensSelectItem[] = [
+  { value: 'Mon', view: <Text size="xs" fw={600}>Mon</Text> },
+  { value: 'Tue', view: <Text size="xs" fw={600}>Tue</Text> },
+  { value: 'Wed', view: <Text size="xs" fw={600}>Wed</Text> },
+  { value: 'Thu', view: <Text size="xs" fw={600}>Thu</Text> },
+  { value: 'Fri', view: <Text size="xs" fw={600}>Fri</Text> },
+  { value: 'Sat', view: <Text size="xs" fw={600} c="red">Sat</Text> },
+  { value: 'Sun', view: <Text size="xs" fw={600} c="red">Sun</Text> },
+];
+
+function Demo() {
+  const [day, setDay] = useState<string | number>('Mon');
+  const isWeekend = day === 'Sat' || day === 'Sun';
+
+  return (
+    <Stack align="center" gap={32}>
+      <Text size="sm" fw={500} c={isWeekend ? 'red' : undefined}>
+        Selected: {String(day)}
+      </Text>
+      <LensSelect
+        data={DAYS}
+        value={day}
+        onChange={setDay}
+        itemSize={36}
+        magnification={1.8}
+        lensRange={2}
+        activeColor={isWeekend ? 'red' : 'blue'}
+        indicatorProps={{ color: isWeekend ? 'red' : 'blue' }}
+      />
+    </Stack>
+  );
+}
+```
+
+### Rating / Volume Selector
+
+Use `count` for a quick numeric selector — no data
+array needed:
+
+```tsx
+import { useState } from 'react';
+import { LensSelect } from '@gfazioli/mantine-lens-select';
+import { Stack, Text } from '@mantine/core';
+
+function Demo() {
+  const [value, setValue] = useState<string | number>(5);
+
+  return (
+    <Stack align="center" gap="md">
+      <Text size="sm" fw={500}>Volume: {String(value)}/10</Text>
+      <LensSelect
+        count={10}
+        value={value}
+        onChange={setValue}
+        itemSize={32}
+        gap={3}
+        pillWidth={6}
+        magnification={1.5}
+        lensRange={2}
+        activeColor="teal"
+        hoverColor="teal"
+        indicatorProps={{ color: 'teal', size: 4 }}
+      />
+    </Stack>
+  );
+}
+```
+
+### Vertical Timeline
+
+Use `orientation="vertical"` to create a timeline
+selector inspired by macOS Time Machine:
+
+```tsx
+import { useState } from 'react';
+import { LensSelect } from '@gfazioli/mantine-lens-select';
+import { Group, Stack, Text } from '@mantine/core';
+
+const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const events = [2022, 2023, 2024, 2025].flatMap((year) =>
+  months.map((month) => ({ value: `${month} ${year}` }))
+);
+
+function Demo() {
+  const [date, setDate] = useState<string | number>('Dec 2025');
+
+  return (
+    <Group align="flex-start" gap="xl" justify="center">
+      <LensSelect
+        data={events}
+        value={date}
+        onChange={setDate}
+        orientation="vertical"
+        itemSize={12}
+        gap={6}
+        pillWidth={2}
+        magnification={1.5}
+        lensRange={2}
+        activeColor="orange"
+        hoverColor="orange"
+        indicatorProps={{ color: 'orange', size: 5, offset: 12 }}
+      />
+      <Stack gap={4} pt={4}>
+        <Text size="lg" fw={700}>{String(date)}</Text>
+        <Text size="sm" c="dimmed">Selected date in the timeline</Text>
+      </Stack>
+    </Group>
+  );
+}
+```
+
+## Styles API
+
+`LensSelect` supports
+[Styles API](https://mantine.dev/styles/styles-api/), you
+can add styles to any inner element of the component with
+`classNames` prop. Follow
+[Styles API](https://mantine.dev/styles/styles-api/)
+documentation to learn more.
+
+```tsx
+import { LensSelect } from '@gfazioli/mantine-lens-select';
+
+const data = Array.from({ length: 12 }, (_, i) => ({ value: i + 1 }));
+
+function Demo() {
+  return (
+    <LensSelect data={data} withIndicator />
+  );
+}
+```
+
+## Props
+
+### LensSelect props
+
+| Prop | Type | Default | Description |
+| --- | --- | --- | --- |
+| `activeColor` | `MantineColor` | - | Color of the active pill and indicator, uses theme primary by default |
+| `ariaLabel` | `string` | `'Lens select'` | Accessible label for the component |
+| `blurRange` | `[number, number]` | `[0,3]` | Min and max blur range in px, `[0, 3]` by default |
+| `children` | `React.ReactNode` | - | Children (e.g. LensSelect.Indicator) |
+| `count` | `number` | - | Number of pills to generate. When provided without `data`, renders pills with numeric values. Use alone for values 1..N, or combine with `min`/`max` for a custom range. |
+| `data` | `LensSelectItem[]` | - | Array of items to display |
+| `defaultValue` | `string \| number` | - | Uncontrolled initial value |
+| `easing` | `(string & {}) \| "linear" \| "ease-out" \| "ease-in-out" \| "spring"` | `'ease-out'` | Transition easing function, `'ease-out'` by default. Presets: `'linear'`, `'ease-out'`, `'ease-in-out'`, `'spring'`, or a custom `cubic-bezier(...)` string. |
+| `expandOnHover` | `boolean` | `false` | When true, items push neighbors apart during magnification (macOS Dock style), `false` by default |
+| `gap` | `StyleProp<string \| number>` | `10` | Gap between items, `10` by default. Supports responsive values. |
+| `hoverColor` | `MantineColor` | - | Color of the pill when hovered (not selected), uses theme primary light by default |
+| `indicatorProps` | `LensSelectIndicatorProps` | - | Props passed to the built-in LensSelect.Indicator when `withIndicator` is true |
+| `itemSize` | `StyleProp<string \| number>` | `24` | Base size of each item in px, `24` by default. Supports responsive values. |
+| `lensRange` | `number` | `3` | Number of adjacent items influenced by the lens effect, `3` by default |
+| `loop` | `boolean` | `false` | Enable wrap-around navigation, `false` by default |
+| `magnification` | `number` | `2` | Maximum magnification factor, `2` by default (200%) |
+| `max` | `number` | ``100 when `min` is provided`` | Maximum value of the generated range. Used with `count` or `step`. |
+| `min` | `number` | ``0 when `max` is provided`` | Minimum value of the generated range. Used with `count` or `step`. |
+| `onChange` | `(value: string \| number) => void` | - | Called when the selected value changes |
+| `opacityRange` | `[number, number]` | `[0.4,1]` | Min and max opacity range, `[0.4, 1]` by default |
+| `orientation` | `LensSelectOrientation` | `'horizontal'` | Orientation of the items layout, `'horizontal'` by default |
+| `pillColor` | `MantineColor` | - | Color of the default pill (inactive state), uses `dimmed` by default |
+| `pillHeight` | `StyleProp<string \| number>` | `'100%'` | Height of the default pill, `'100%'` by default. Supports responsive values. |
+| `pillRadius` | `MantineRadius` | `'xl'` | Border radius of the default pill, `'xl'` by default |
+| `pillWidth` | `StyleProp<number>` | `4` | Width (thickness) of the default pill in px, `4` by default. Supports responsive values. |
+| `precision` | `number` | `0` | Number of decimal places for generated numeric values. |
+| `renderItem` | `(item: LensSelectItem, options: { active: boolean; scale: number; hovered: boolean; }) => ReactNode` | - | Custom render function for each item |
+| `selectionMode` | `"click" \| "hover"` | `'click'` | How items are selected: `'click'` (default) requires a click, `'hover'` auto-selects on hover |
+| `step` | `number` | - | Step increment between generated values. When provided with `min`/`max`, overrides `count`. E.g., `min={0} max={100} step={10}` generates values 0, 10, 20, ..., 100. |
+| `transitionDuration` | `number` | `200` | Transition duration in ms, `200` by default |
+| `value` | `string \| number` | - | Controlled selected value |
+| `withBlur` | `boolean` | `false` | Enable blur effect on hover, `false` by default |
+| `withIndicator` | `boolean` | `true` | Show selection indicator below/beside the active item, `true` by default |
+| `withOpacity` | `boolean` | `false` | Enable opacity effect on hover, `false` by default |
+| `withScale` | `boolean` | `true` | Enable scale effect on hover, `true` by default |
+| `withWheel` | `boolean` | `false` | Enable mouse wheel navigation, `false` by default. When active in hover mode, hover only applies the visual effect — selection is driven by the wheel. |
+
+### LensSelectIndicator props
+
+| Prop | Type | Default | Description |
+| --- | --- | --- | --- |
+| `children` | `React.ReactNode` | - | Custom indicator content. If not provided, a default dot is rendered. |
+| `color` | `MantineColor` | - | Color of the indicator, uses theme primary by default |
+| `offset` | `number` | `16` | Distance between the indicator and the pills in px, `16` by default |
+| `size` | `number` | `6` | Diameter of the indicator dot in px, `6` by default |
+
+## Styles API reference
+
+### LensSelect Styles API reference
+
+**LensSelect selectors**
+
+| Selector | Static selector | Description |
+| --- | --- | --- |
+| root | `.mantine-LensSelect-root` | Root element — wraps track and indicator |
+| track | `.mantine-LensSelect-track` | Track element — contains all items in a flex row/column |
+| item | `.mantine-LensSelect-item` | Individual item element — fixed size container with overflow visible |
+| itemContent | `.mantine-LensSelect-itemContent` | Inner content wrapper — receives scale/opacity/blur transforms |
+| itemPill | `.mantine-LensSelect-itemPill` | Default pill (rounded rectangle) rendered when view is not provided |
+| indicator | `.mantine-LensSelect-indicator` | Selection indicator element (dot/line below active item) |
+
+**LensSelect CSS variables**
+
+| Selector | Variable | Description |
+| --- | --- | --- |
+| root | `--ls-transition-duration` | Controls the transition duration for the lens effect |
+| root | `--ls-item-size` | Controls the base width and height of each item |
+| root | `--ls-magnification` | Controls the maximum magnification factor |
+| root | `--ls-range` | Controls how many adjacent items are influenced by the lens |
+| root | `--ls-gap` | Controls the gap between items |
+| root | `--ls-pill-height` | Controls the height of the default pill |
+| root | `--ls-pill-width` | Controls the width (thickness) of the default pill |
+| root | `--ls-pill-radius` | Controls the border radius of the default pill |
+| root | `--ls-pill-color` | Controls the color of inactive pills |
+| root | `--ls-pill-color-hover` | Controls the color of hovered (non-active) pills |
+| root | `--ls-pill-color-active` | Controls the color of the active pill |
+| root | `--ls-easing` | Controls the transition easing function (linear, ease-out, ease-in-out, spring, or custom) |
+
+**LensSelect data attributes**
+
+| Selector | Attribute | Condition | Value |
+| --- | --- | --- | --- |
+| root | `data-variant` | Based on `variant` prop | default \| outline |
+| root | `data-orientation` | Based on `orientation` prop | horizontal \| vertical |
+| item | `data-active` | Item is currently selected | - |
+| item | `data-pill` | Item uses default pill rendering (no `view` provided) | - |
+| itemPill | `data-hovered` | Pill is under cursor but not selected | - |
+| indicator | `data-variant` | Based on `LensSelect.Indicator` `variant` prop | default \| outline |
+
+### LensSelectIndicator Styles API reference
+
+**LensSelectIndicator selectors**
+
+| Selector | Static selector | Description |
+| --- | --- | --- |
+| indicator | `.mantine-LensSelectIndicator-indicator` | Indicator root element containing the dot |
+
+**LensSelectIndicator data attributes**
+
+| Selector | Attribute | Condition | Value |
+| --- | --- | --- | --- |
+| indicator | `data-variant` | Based on `variant` prop | default \| outline |
+| indicator | `data-orientation` | Inherited from parent LensSelect orientation | horizontal \| vertical |
