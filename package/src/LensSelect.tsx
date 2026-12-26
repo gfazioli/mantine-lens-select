@@ -123,7 +123,7 @@ export interface LensSelectBaseProps {
     options: { active: boolean; scale: number; hovered: boolean }
   ) => React.ReactNode;
 
-  /** Show selection indicator below/beside the active item, `false` by default */
+  /** Show selection indicator below/beside the active item, `true` by default */
   withIndicator?: boolean;
 
   /** Height of the default pill, `'100%'` by default. Supports responsive values. */

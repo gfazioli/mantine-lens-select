@@ -13,9 +13,7 @@ function Demo() {
 
 export const configurator: MantineDemo = {
   type: 'configurator',
-  component: ({ pillHeight, ...props }: any) => (
-    <LensSelect {...props} pillHeight={pillHeight != null ? `${pillHeight}%` : undefined} />
-  ),
+  component: LensSelect,
   code,
   centered: true,
   controls: [
@@ -131,13 +129,11 @@ export const configurator: MantineDemo = {
       libraryValue: true,
     },
     {
-      type: 'number',
+      type: 'select',
       prop: 'pillHeight',
-      initialValue: 100,
-      libraryValue: 100,
-      min: 10,
-      max: 100,
-      step: 5,
+      data: ['10%', '25%', '50%', '75%', '100%'],
+      initialValue: '100%',
+      libraryValue: '100%',
     },
     {
       type: 'number',
