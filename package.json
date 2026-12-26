@@ -14,7 +14,7 @@
     "dev": "cd docs && npm run dev",
     "docgen": "tsx scripts/docgen",
     "llms": "tsx scripts/llms",
-    "docs:build": "npm run docgen && npm run llms && cd docs && npm run build",
+    "docs:build": "npm run docgen && npm run llms && tsx scripts/copy-social-image && cd docs && npm run build",
     "docs:deploy": "npm run docs:build && tsx scripts/nojekyll && gh-pages -d docs/out -t",
     "oxlint": "oxlint -c oxlint.config.mjs .",
     "jest": "jest",
