@@ -161,7 +161,8 @@
 }
 
 @media (prefers-reduced-motion) {
-  .itemContent {
+  .itemContent,
+  .indicator {
     transition: none;
   }
 }
