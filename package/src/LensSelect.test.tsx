@@ -1,5 +1,6 @@
 import { render } from '@mantine-tests/core';
 import { fireEvent } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import React from 'react';
 import { LensSelect, LensSelectItem } from './LensSelect';
 
@@ -144,6 +145,48 @@ describe('LensSelect', () => {
     const items = container.querySelectorAll('[role="option"]');
     fireEvent.click(items[2]);
     expect(onChange).toHaveBeenCalledWith('item-3');
+  });
+
+  it('centers the lens on the selected option during keyboard navigation', async () => {
+    const user = userEvent.setup();
+    const { getAllByRole, getByRole } = render(
+      <LensSelect data={TEST_DATA} itemSize={36} magnification={2.5} expandOnHover />
+    );
+    const root = getByRole('listbox');
+    // jsdom does not implement :focus-visible.
+    const matches = root.matches.bind(root);
+    jest.spyOn(root, 'matches').mockImplementation((s) => s === ':focus-visible' || matches(s));
+    const options = getAllByRole('option');
+    const scale = (i: number) => (options[i].firstElementChild as HTMLElement).style.transform;
+
+    await user.tab();
+    expect(scale(0)).toBe('scale(2.5)');
+    await user.keyboard('{ArrowRight}');
+    expect(scale(1)).toBe('scale(2.5)');
+    expect(scale(0)).toBe(scale(2));
+    expect(parseFloat(options[0].style.marginLeft)).toBeGreaterThan(0);
+    expect(scale(4)).toBe('scale(1)');
+    await user.keyboard('{End}');
+    expect(scale(4)).toBe('scale(2.5)');
+    await user.tab();
+    expect(options.every((_, index) => scale(index) === 'scale(1)')).toBe(true);
+  });
+
+  it('lets the pointer override the keyboard lens until it leaves the track', () => {
+    const { getAllByRole, getByRole } = render(<LensSelect data={TEST_DATA} />);
+    const options = getAllByRole('option');
+    const track = options[0].parentElement!;
+    const scale = (i: number) => (options[i].firstElementChild as HTMLElement).style.transform;
+    const rect = options[4].getBoundingClientRect();
+    jest.spyOn(options[4], 'getBoundingClientRect').mockReturnValue({ ...rect, left: 400 });
+
+    fireEvent.mouseMove(track, { clientX: 400 });
+    fireEvent.keyDown(getByRole('listbox'), { key: 'ArrowRight' });
+    expect(scale(4)).toBe('scale(2)');
+    expect(scale(1)).toBe('scale(1)');
+    fireEvent.mouseLeave(track);
+    expect(scale(4)).toBe('scale(1)');
+    expect(scale(1)).toBe('scale(2)');
   });
 
   // Keyboard navigation — horizontal

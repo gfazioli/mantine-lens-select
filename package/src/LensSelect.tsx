@@ -403,8 +403,9 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
   const rootRef = useRef<HTMLDivElement>(null);
   const mergedRootRef = useMergedRef(ref, rootRef);
   const itemRefs = useRef<(HTMLDivElement | null)[]>([]);
-  const [scaleFactors, setScaleFactors] = useState<number[]>(() => items.map(() => 0));
+  const [pointerFactors, setPointerFactors] = useState<number[]>(() => items.map(() => 0));
   const [isHovering, setIsHovering] = useState(false);
+  const [keyboardFocus, setKeyboardFocus] = useState(false);
 
   const activeIndex = useMemo(
     () => items.findIndex((item: LensSelectItem) => item.value === _value),
@@ -429,7 +430,7 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
   const isHoverMode = selectionMode === 'hover';
   const autoSelectOnHover = isHoverMode && !withWheel;
 
-  // Compute scale factors centered on a specific item index (for wheel mode)
+  // Compute scale factors centered on a specific item index (wheel and keyboard)
   const computeIndexBasedFactors = useCallback(
     (centerIndex: number) =>
       items.map((_item: LensSelectItem, i: number) => {
@@ -438,6 +439,11 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
       }),
     [items, itemSizePx, maxRange]
   );
+
+  // Hover takes precedence. When the pointer leaves, follow the current selection again.
+  const keyboardLens = keyboardFocus && !isHovering && activeIndex >= 0;
+  const scaleFactors = keyboardLens ? computeIndexBasedFactors(activeIndex) : pointerFactors;
+  const lensActive = isHovering || keyboardLens;
 
   // Compute scale factors based on cursor position (for hover/click mode)
   const updateScaleFactorsFromCursor = useCallback(
@@ -460,7 +466,7 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
         return computeLensFactor(distance, maxRange);
       });
 
-      setScaleFactors(newFactors);
+      setPointerFactors(newFactors);
 
       // In hover mode without wheel, auto-select the item closest to cursor
       if (autoSelectOnHover) {
@@ -489,7 +495,7 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
         // In hover+wheel: no cursor-based effect, just mark as hovering
         if (!isHovering) {
           setIsHovering(true);
-          setScaleFactors(computeIndexBasedFactors(activeIndex));
+          setPointerFactors(computeIndexBasedFactors(activeIndex));
         }
       } else {
         const pos = orientation === 'horizontal' ? e.clientX : e.clientY;
@@ -528,7 +534,7 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
   );
 
   const handleMouseLeave = useCallback(() => {
-    setScaleFactors(items.map(() => 0));
+    setPointerFactors(items.map(() => 0));
     setIsHovering(false);
   }, [items]);
 
@@ -565,7 +571,10 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
       } else if (e.key === 'End') {
         e.preventDefault();
         navigateTo(items.length - 1);
+      } else {
+        return;
       }
+      setKeyboardFocus(true);
     },
     [orientation, activeIndex, navigateTo, items.length]
   );
@@ -574,11 +583,11 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
   const navigateToRef = useRef(navigateTo);
   const activeIndexRef = useRef(activeIndex);
   const computeFactorsRef = useRef(computeIndexBasedFactors);
-  const setScaleFactorsRef = useRef(setScaleFactors);
+  const setPointerFactorsRef = useRef(setPointerFactors);
   navigateToRef.current = navigateTo;
   activeIndexRef.current = activeIndex;
   computeFactorsRef.current = computeIndexBasedFactors;
-  setScaleFactorsRef.current = setScaleFactors;
+  setPointerFactorsRef.current = setPointerFactors;
 
   useEffect(() => {
     const node = rootRef.current;
@@ -599,7 +608,7 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
       const idx = activeIndexRef.current;
       const nextIdx = event.deltaY > 0 ? idx + 1 : idx - 1;
       navigateToRef.current(nextIdx);
-      setScaleFactorsRef.current(computeFactorsRef.current(nextIdx));
+      setPointerFactorsRef.current(computeFactorsRef.current(nextIdx));
       setTimeout(() => {
         cooldown = false;
       }, duration);
@@ -616,7 +625,7 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
       const factor = scaleFactors[index] ?? 0;
       const mag = magnification ?? 2;
       const styleObj: React.CSSProperties = {
-        willChange: isHovering ? 'transform, opacity, filter' : 'auto',
+        willChange: lensActive ? 'transform, opacity, filter' : 'auto',
       };
 
       if (withScale) {
@@ -626,12 +635,12 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
 
       if (withOpacity) {
         const [minO, maxO] = opacityRange ?? [0.4, 1];
-        styleObj.opacity = isHovering ? minO + (maxO - minO) * factor : 1;
+        styleObj.opacity = lensActive ? minO + (maxO - minO) * factor : 1;
       }
 
       if (withBlur) {
         const [minB, maxB] = blurRange ?? [0, 3];
-        const blur = isHovering ? maxB - (maxB - minB) * factor : 0;
+        const blur = lensActive ? maxB - (maxB - minB) * factor : 0;
         styleObj.filter = `blur(${blur}px)`;
       }
 
@@ -645,7 +654,7 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
       withBlur,
       opacityRange,
       blurRange,
-      isHovering,
+      lensActive,
     ]
   );
 
@@ -686,6 +695,8 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
         aria-orientation={orientation}
         aria-activedescendant={activeIndex >= 0 ? getOptionId(activeIndex) : undefined}
         tabIndex={0}
+        onFocus={(event) => setKeyboardFocus(event.currentTarget.matches(':focus-visible'))}
+        onBlur={() => setKeyboardFocus(false)}
         onKeyDown={handleKeyDown}
       >
         <Box

@@ -134,6 +134,10 @@ stop, regardless of how many items it holds — and the arrow keys move the sele
 - **Home** — jump to the first item
 - **End** — jump to the last item
 
+Tab to the track to magnify the selected item and its neighbors. The lens follows the selection
+as you move with the keyboard. While the pointer is over the track, it controls the lens. Move it
+away to return to the selection, or tab out of the track to end keyboard magnification.
+
 The track is a `listbox` and each item an `option`, with the active one advertised through
 `aria-activedescendant`, so screen readers announce the selection as it moves. The items are
 deliberately not individual tab stops: that keeps the tab order of a page with several selects
