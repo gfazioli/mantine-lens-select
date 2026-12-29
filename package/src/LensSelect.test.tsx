@@ -109,6 +109,45 @@ describe('LensSelect', () => {
     expect(container.querySelector('[role="listbox"]')?.getAttribute('tabindex')).toBe('0');
   });
 
+  it('honours caller aria-label, role and tabIndex over the defaults', () => {
+    const { container } = render(
+      <LensSelect data={TEST_DATA} ariaLabel="Default" aria-label="Whales" tabIndex={-1} />
+    );
+    const root = container.querySelector('[role="listbox"]')!;
+    expect(root.getAttribute('aria-label')).toBe('Whales');
+    expect(root.getAttribute('tabindex')).toBe('-1');
+  });
+
+  it('keeps aria-labelledby working', () => {
+    const { container } = render(
+      <>
+        <span id="lens-label">Whales</span>
+        <LensSelect data={TEST_DATA} aria-labelledby="lens-label" />
+      </>
+    );
+    expect(container.querySelector('[role="listbox"]')?.getAttribute('aria-labelledby')).toBe(
+      'lens-label'
+    );
+  });
+
+  it('runs caller onKeyDown alongside navigation, unless it prevents default', () => {
+    const onKeyDown = jest.fn();
+    const { container } = render(<LensSelect data={TEST_DATA} onKeyDown={onKeyDown} />);
+    const root = container.querySelector('[role="listbox"]')!;
+    fireEvent.keyDown(root, { key: 'ArrowRight' });
+    expect(onKeyDown).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('[data-active]')?.getAttribute('data-index')).toBe('1');
+  });
+
+  it('does not navigate when caller onKeyDown prevents default', () => {
+    const { container } = render(
+      <LensSelect data={TEST_DATA} onKeyDown={(e) => e.preventDefault()} />
+    );
+    const root = container.querySelector('[role="listbox"]')!;
+    fireEvent.keyDown(root, { key: 'ArrowRight' });
+    expect(container.querySelector('[data-active]')?.getAttribute('data-index')).toBe('0');
+  });
+
   // Default value / selection
 
   it('selects the first item by default', () => {

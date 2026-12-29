@@ -147,7 +147,10 @@ export interface LensSelectBaseProps {
   /** Props passed to the built-in LensSelect.Indicator when `withIndicator` is true */
   indicatorProps?: LensSelectIndicatorProps;
 
-  /** Accessible label for the component */
+  /**
+   * Accessible label for the component. A caller-provided `aria-label`
+   * takes precedence over this prop.
+   */
   ariaLabel?: string;
 
   /** Children (e.g. LensSelect.Indicator) */
@@ -366,6 +369,11 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
     vars,
     className,
     mod,
+    'aria-label': ariaLabelAttr,
+    'aria-labelledby': ariaLabelledBy,
+    role: roleProp,
+    tabIndex: tabIndexProp,
+    onKeyDown: onKeyDownProp,
     ...others
   } = propsWithoutRef;
 
@@ -570,6 +578,16 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
     [orientation, activeIndex, navigateTo, items.length]
   );
 
+  const handleRootKeyDown = useCallback(
+    (e: React.KeyboardEvent) => {
+      onKeyDownProp?.(e as React.KeyboardEvent<HTMLDivElement>);
+      if (!e.defaultPrevented) {
+        handleKeyDown(e);
+      }
+    },
+    [onKeyDownProp, handleKeyDown]
+  );
+
   // Wheel navigation — same pattern as DepthSelect: simple deltaY + cooldown
   const navigateToRef = useRef(navigateTo);
   const activeIndexRef = useRef(activeIndex);
@@ -681,12 +699,13 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
         {...others}
         mod={[{ orientation }, mod]}
         data-variant={variant}
-        role="listbox"
-        aria-label={ariaLabel}
+        role={roleProp ?? 'listbox'}
+        aria-label={ariaLabelAttr ?? ariaLabel}
+        aria-labelledby={ariaLabelledBy}
         aria-orientation={orientation}
         aria-activedescendant={activeIndex >= 0 ? getOptionId(activeIndex) : undefined}
-        tabIndex={0}
-        onKeyDown={handleKeyDown}
+        tabIndex={tabIndexProp ?? 0}
+        onKeyDown={handleRootKeyDown}
       >
         <Box
           ref={internalTrackRef}
