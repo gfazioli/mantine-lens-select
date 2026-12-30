@@ -21,8 +21,8 @@ function Demo() {
       </Stack>
 
       <Stack gap={32} align="center">
-        <Text size="sm" fw={500}>Range 0–100 (20 pills): {String(range)}</Text>
-        <LensSelect count={20} min={0} max={100} value={range} onChange={setRange} withIndicator />
+        <Text size="sm" fw={500}>Range 0–100 (21 pills): {String(range)}</Text>
+        <LensSelect count={21} min={0} max={100} value={range} onChange={setRange} withIndicator />
       </Stack>
 
       <Stack gap={32} align="center">
@@ -50,9 +50,9 @@ function Demo() {
 
       <Stack gap={32} align="center">
         <Text size="sm" fw={500}>
-          Range 0–100 (20 pills): {String(range)}
+          Range 0–100 (21 pills): {String(range)}
         </Text>
-        <LensSelect count={20} min={0} max={100} value={range} onChange={setRange} withIndicator />
+        <LensSelect count={21} min={0} max={100} value={range} onChange={setRange} withIndicator />
       </Stack>
 
       <Stack gap={32} align="center">
