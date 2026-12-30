@@ -1,4 +1,5 @@
 import {
+  closestItem,
   computeLensFactor,
   lensOver,
   lensUnder,
@@ -95,16 +96,22 @@ describe('roomShift', () => {
 
 describe('reading the row', () => {
   /** A centered row of 60px items 4px apart, with `margins` open, in a page that knows `4rem`. */
-  function fakeRow(margins: number[], { direction = 1, itemSize = '64px', own = 0 } = {}) {
-    const style: Record<string, string> = {};
+  function fakeRow(
+    margins: number[],
+    { direction = 1, itemSize = '64px', own = 0, scale = 1 } = {}
+  ) {
+    const style: Record<string, any> = { transition: 'all 1s' };
+    style.setProperty = (name: string, value: string) => {
+      style[name] = value;
+    };
     const added = () => (style.paddingInlineEnd ? parseFloat(itemSize) : 0);
     const content = () => margins.reduce((sum, margin) => sum + 60 + 2 * margin, 4 * 2);
     const left = () => 500 - (content() + added()) / 2;
     const rect = (start: number, width: number) => ({
-      left: direction > 0 ? start : 1000 - start - width,
+      left: (direction > 0 ? start : 1000 - start - width) * scale,
       top: 0,
-      width,
-      height: 60,
+      width: width * scale,
+      height: 60 * scale,
     });
     const items = margins.map((margin, i) => ({
       margin: margin + own,
@@ -143,6 +150,7 @@ describe('reading the row', () => {
     expect(probe.itemSize).toBe(64);
     probe.shifts.forEach((shift) => expect(shift).toBeCloseTo(0.5));
     expect(elements.track.style.paddingInlineEnd).toBeFalsy();
+    expect(elements.track.style.transition).toBe('all 1s');
   });
 
   it('uses the given size where the browser cannot tell', () => {
@@ -161,5 +169,26 @@ describe('reading the row', () => {
     expect(closed.row.range).toBe(192);
     expect(closed.row.room).toBe(48);
     closed.row.centers.forEach((center, i) => expect(moving.row.centers[i]).toBeCloseTo(center));
+    // On the screen the first item goes back by half of what the row grows, less its own room
+    closed.moved.forEach((distance) => expect(distance).toBeCloseTo(0));
+    expect(moving.moved[0]).toBeCloseTo(3.5 - (3.5 + 21 + 8.25));
+  });
+
+  it('gives a size to a row scaled to nothing', () => {
+    const elements = fakeRow([0, 0, 0], { scale: 0 });
+    const { row } = readLensRow(elements, probeLensRow(elements, 24), { lensRange: 3, room: 1 });
+    expect(row.range).toBe(192);
+    [...row.centers, ...row.shifts].forEach((value) => expect(value).not.toBeNaN());
+  });
+
+  it.each([
+    [100, 0],
+    [138, 0],
+    [146, 1],
+    [900, 2],
+  ])('finds the painted item closest to %s', (position, index) => {
+    const at = (left: number, right: number) =>
+      ({ firstElementChild: { getBoundingClientRect: () => ({ left, right }) } }) as any;
+    expect(closestItem([at(50, 140), at(150, 180), at(190, 220)], position, false)).toBe(index);
   });
 });
