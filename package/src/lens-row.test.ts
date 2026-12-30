@@ -4,6 +4,7 @@ import {
   lensOver,
   lensUnder,
   probeLensRow,
+  readMagnification,
   readLensRow,
   roomShift,
   type LensRow,
@@ -179,6 +180,13 @@ describe('reading the row', () => {
     const { row } = readLensRow(elements, probeLensRow(elements, 24), { lensRange: 3, room: 1 });
     expect(row.range).toBe(192);
     [...row.centers, ...row.shifts].forEach((value) => expect(value).not.toBeNaN());
+  });
+
+  it('tells how much an item is magnified', () => {
+    const box = (width: number) => ({ getBoundingClientRect: () => ({ width, height: 0 }) });
+    const item = { ...box(36), firstElementChild: box(90) } as unknown as HTMLElement;
+    expect(readMagnification(item, false)).toBe(2.5);
+    expect(readMagnification(item, true)).toBe(1);
   });
 
   it.each([
