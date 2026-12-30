@@ -5,13 +5,14 @@ import {
   Factory,
   getThemeColor,
   StylesApiProps,
+  useDirection,
   useMantineTheme,
   useProps,
   type MantineColor,
 } from '@mantine/core';
 import { useIsomorphicEffect } from '@mantine/hooks';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { readRoom, readScale } from './lens-row';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { readAnchor, roomShift, type LensAnchor } from './lens-row';
 import { useLensSelectContext } from './LensSelect.context';
 
 export type LensSelectIndicatorVariant = 'default' | 'outline';
@@ -47,15 +48,10 @@ const defaultProps: Partial<LensSelectIndicatorProps> = {
   offset: 16,
 };
 
-/** The room before the center of an item: both sides of the ones before it, one side of its own. */
-function roomBefore(rooms: number[], index: number) {
-  return rooms.slice(0, index).reduce((sum, room) => sum + 2 * room, rooms[index]);
-}
-
 export const LensSelectIndicator = factory<LensSelectIndicatorFactory>((_props) => {
   const props = useProps('LensSelectIndicator', defaultProps, _props);
   const { ref, ...propsWithoutRef } = props as typeof props & { ref?: React.Ref<HTMLDivElement> };
-  const { children, variant, color, size, offset, ...others } = propsWithoutRef;
+  const { children, variant, color, size, offset, className, style, ...others } = propsWithoutRef;
 
   const theme = useMantineTheme();
   const ctx = useLensSelectContext();
@@ -69,43 +65,48 @@ export const LensSelectIndicator = factory<LensSelectIndicatorFactory>((_props) 
 
   // Where the active item is with no room open in the row. The room is added in the style, so the
   // indicator moves in the same transition as the items instead of running after them.
-  const [closedOffset, setClosedOffset] = useState(0);
-  const [isRtl, setIsRtl] = useState(false);
-  const { trackRef, itemRefs, rooms } = ctx;
+  const [anchor, setAnchor] = useState<LensAnchor>({ offset: 0, shift: 0 });
+  const { trackRef, itemRefs, items, rooms, expands } = ctx;
+  const { dir } = useDirection();
+  const [isRtl, setIsRtl] = useState(dir === 'rtl');
 
   const measure = useCallback(() => {
     const track = trackRef.current;
-    const activeItem = itemRefs.current[activeIndex];
-    if (!track || !activeItem) {
+    const root = track?.parentElement;
+    const nodes = itemRefs.current.slice(0, items.length).filter((node) => node !== null);
+    const item = nodes[activeIndex];
+    if (!track || !root || !item) {
       return;
     }
-    const trackRect = track.getBoundingClientRect();
-    const itemRect = activeItem.getBoundingClientRect();
-    // From where the row starts: its right side when the page reads from right to left
-    const rtl = !isVertical && getComputedStyle(track).direction === 'rtl';
-    const fromStart = rtl ? trackRect.right - itemRect.right : itemRect.left - trackRect.left;
-    const offset = isVertical
-      ? itemRect.top - trackRect.top + itemRect.height / 2
-      : fromStart + itemRect.width / 2;
-    setIsRtl(rtl);
-    const openRooms = itemRefs.current
-      .slice(0, activeIndex + 1)
-      .map((item) => (item ? readRoom(item, isVertical) : 0));
-    const next =
-      offset / readScale({ track, vertical: isVertical }) - roomBefore(openRooms, activeIndex);
+    setIsRtl(getComputedStyle(root).direction === 'rtl');
+    const next = readAnchor({ root, track, item, vertical: isVertical }, nodes, expands);
     // A moving row is read to a fraction of a pixel: a new value would start the transition again
-    setClosedOffset((current) => (Math.abs(current - next) < 0.5 ? current : next));
-  }, [activeIndex, isVertical, trackRef, itemRefs]);
+    setAnchor((current) =>
+      Math.abs(current.offset - next.offset) < 0.5 && Math.abs(current.shift - next.shift) < 0.01
+        ? current
+        : next
+    );
+  }, [activeIndex, isVertical, expands, items, trackRef, itemRefs]);
 
-  useIsomorphicEffect(measure, [measure, rooms, ctx.items]);
+  // After every render of a closed row, since a gap or a direction can change with no other sign.
+  // While it is open only another item has to be measured.
+  const isOpen = rooms.some((room) => room > 0);
+  const measuredRef = useRef<() => void>(null);
+  useIsomorphicEffect(() => {
+    if (!isOpen || measuredRef.current !== measure) {
+      measuredRef.current = measure;
+      measure();
+    }
+  });
 
   useEffect(() => {
     const track = trackRef.current;
-    if (!track) {
+    if (!track?.parentElement) {
       return;
     }
     const observer = new ResizeObserver(measure);
     observer.observe(track);
+    observer.observe(track.parentElement);
     const side = isVertical ? 'margin-top' : 'margin-left';
     const handleEnd = (event: TransitionEvent) => event.propertyName === side && measure();
     track.addEventListener('transitionend', handleEnd);
@@ -119,7 +120,9 @@ export const LensSelectIndicator = factory<LensSelectIndicatorFactory>((_props) 
     return null;
   }
 
-  const offsetToItem = `calc((${closedOffset}px + var(--ls-item-size, 24px) * ${roomBefore(rooms, activeIndex)}) * ${isRtl ? -1 : 1})`;
+  const room = roomShift(rooms, activeIndex, anchor.shift);
+  const direction = isRtl && !isVertical ? -1 : 1;
+  const offsetToItem = `calc((${anchor.offset}px + var(--ls-item-size, 24px) * ${room}) * ${direction})`;
   const sizePx = `${size}px`;
   const offsetPx = `${offset}px`;
   const resolvedColor = color ? getThemeColor(color, theme) : undefined;
@@ -134,9 +137,8 @@ export const LensSelectIndicator = factory<LensSelectIndicatorFactory>((_props) 
   return (
     <Box
       ref={ref}
-      {...ctx.getStyles('indicator')}
+      {...ctx.getStyles('indicator', { className, style: [style, indicatorStyle] })}
       {...others}
-      style={indicatorStyle}
       data-orientation={ctx.orientation}
       data-variant={variant}
       data-active-index={activeIndex}

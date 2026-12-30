@@ -170,7 +170,9 @@ describe('LensSelect', () => {
     const margins = recordMargins();
     await user.tab();
     expect(scale(0)).toBe('scale(2.5)');
-    expect(margins()[0]).toBe('calc(var(--ls-item-size, 24px) * 0.75)');
+    expect(margins()[0]).toBe(
+      'calc(var(--ls-margin-before, 0px) + var(--ls-item-size, 24px) * 0.75)'
+    );
     await user.keyboard('{ArrowRight}');
     expect(scale(1)).toBe('scale(2.5)');
     expect(scale(0)).toBe(scale(2));
@@ -673,7 +675,39 @@ describe('LensSelect', () => {
     );
     const margins = recordMargins();
     fireEvent.keyDown(getByRole('listbox'), { key: 'ArrowRight' });
-    expect(margins()).toContain('calc(var(--ls-item-size, 24px) * 1)');
+    expect(margins()).toContain(
+      'calc(var(--ls-margin-before, 0px) + var(--ls-item-size, 24px) * 1)'
+    );
+  });
+
+  it('adds the room to the margins the caller gives the items', () => {
+    const { getByRole, getAllByRole } = render(
+      <LensSelect data={TEST_DATA} expandOnHover styles={{ item: { marginLeft: 8 } }} />
+    );
+    const item = getAllByRole('option')[0];
+    expect(item.style.marginLeft).toBe('8px');
+    expect(item.style.getPropertyValue('--ls-margin-before')).toBe('8px');
+    fireEvent.keyDown(getByRole('listbox'), { key: 'Home' });
+    expect(item.style.getPropertyValue('--ls-room')).toBe('0.5');
+    fireEvent.blur(getByRole('listbox'));
+    expect(item.style.marginLeft).toBe('8px');
+  });
+
+  it('takes styles for every part, and a className for the indicator', () => {
+    const { getAllByRole, container } = render(
+      <LensSelect
+        data={TEST_DATA}
+        styles={{ item: { color: 'red' }, itemContent: { color: 'blue' } }}
+        indicatorProps={{ className: 'mine', style: { color: 'green' } }}
+      />
+    );
+    const item = getAllByRole('option')[0];
+    expect(item.style.color).toBe('red');
+    expect((item.firstElementChild as HTMLElement).style.color).toBe('blue');
+    const indicator = container.querySelector<HTMLElement>('.mine')!;
+    expect(indicator.style.color).toBe('green');
+    expect(indicator.style.transform).toContain('translateX');
+    expect(indicator.classList.length).toBeGreaterThan(1);
   });
 
   it('renders pills in count mode', () => {

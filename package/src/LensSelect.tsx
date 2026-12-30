@@ -24,6 +24,8 @@ import {
   lensUnder,
   probeLensRow,
   readLensRow,
+  readRooms,
+  roomStyle,
   startPendingTransitions,
   type LensProbe,
 } from './lens-row';
@@ -483,7 +485,12 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
   );
 
   // Kept from when the lens opens to when it closes: the row is probed once in between
-  const lensRef = useRef<{ probe: LensProbe; at: number; largest: number } | null>(null);
+  const lensRef = useRef<{
+    probe: LensProbe;
+    size: number;
+    at: number;
+    largest: number;
+  } | null>(null);
 
   /**
    * Opens the lens at a position in the window. A mouse stays still while the row moves under it, so
@@ -499,12 +506,15 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
       }
 
       const elements = { track, items: nodes as HTMLElement[], vertical: !isHoriz };
-      if (lensRef.current?.probe.shifts.length !== nodes.length) {
+      const rect = elements.items[0].getBoundingClientRect();
+      const size = isHoriz ? rect.width : rect.height;
+      let lens = lensRef.current;
+      if (lens?.probe.shifts.length !== nodes.length || Math.abs(lens.size - size) >= 0.5) {
         const baseItemSize = getBaseValue(itemSize);
         const fallbackSize = typeof baseItemSize === 'number' ? baseItemSize : 24;
-        lensRef.current = { probe: probeLensRow(elements, fallbackSize), at: NaN, largest: -1 };
+        lens = { probe: probeLensRow(elements, fallbackSize), size, at: NaN, largest: -1 };
+        lensRef.current = lens;
       }
-      const lens = lensRef.current;
       const { row, direction } = readLensRow(elements, lens.probe, {
         lensRange: range,
         room: maxRoom,
@@ -677,6 +687,16 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
     };
   }, [withWheel, transitionDuration]);
 
+  // The margins the items have from the caller, before the first room is added to them
+  useIsomorphicEffect(() => {
+    if (openRooms) {
+      readRooms(
+        itemRefs.current.filter((node) => node !== null),
+        !isHoriz
+      );
+    }
+  }, [openRooms, isHoriz]);
+
   useIsomorphicEffect(() => {
     if (rootRef.current && transitionDuration) {
       startPendingTransitions(rootRef.current);
@@ -730,11 +750,12 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
       activeValue: _value,
       orientation: orientation ?? 'horizontal',
       rooms,
+      expands: maxRoom > 0,
       isPillMode,
       trackRef: internalTrackRef,
       itemRefs,
     }),
-    [getStyles, items, _value, orientation, rooms, isPillMode, itemRefs]
+    [getStyles, items, _value, orientation, rooms, maxRoom, isPillMode, itemRefs]
   );
 
   return (
@@ -782,14 +803,6 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
           {items.map((item: LensSelectItem, index: number) => {
             const isActive = item.value === _value;
             const factor = scaleFactors[index] ?? 0;
-            // In the size of the current breakpoint, with no need to know it here
-            const room = `calc(var(--ls-item-size, 24px) * ${rooms[index]})`;
-            const itemStyle: React.CSSProperties =
-              rooms[index] > 0
-                ? isHoriz
-                  ? { marginLeft: room, marginRight: room }
-                  : { marginTop: room, marginBottom: room }
-                : {};
             const isPill = item.view == null && !renderItem;
 
             return (
@@ -803,8 +816,7 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
                 ref={(el: HTMLDivElement | null) => {
                   itemRefs.current[index] = el;
                 }}
-                {...getStyles('item')}
-                style={itemStyle}
+                {...getStyles('item', { style: roomStyle(rooms[index], !isHoriz) })}
                 id={getOptionId(index)}
                 role="option"
                 aria-label={isPill ? String(item.value) : undefined}
@@ -813,7 +825,7 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
                 data-pill={isPill || undefined}
                 data-index={index}
               >
-                <Box {...getStyles('itemContent')} style={getContentStyle(index)}>
+                <Box {...getStyles('itemContent', { style: getContentStyle(index) })}>
                   {renderItem
                     ? renderItem(item, {
                         active: isActive,
