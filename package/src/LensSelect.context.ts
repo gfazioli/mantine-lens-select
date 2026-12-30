@@ -9,12 +9,8 @@ export interface LensSelectContextValue {
   items: LensSelectItem[];
   activeValue: string | number | undefined;
   orientation: LensSelectOrientation;
-  /** Per-item scale factors computed from cursor distance, keyed by index */
-  scaleFactors: number[];
   /** Room open on each side of an item, as a share of `itemSize`, keyed by index */
   rooms: number[];
-  /** Whether the cursor is currently hovering over the track */
-  isHovering: boolean;
   /** Whether items are rendered as pills (no custom view) */
   isPillMode: boolean;
   /** Ref to the track element */

@@ -11,7 +11,7 @@ import {
 } from '@mantine/core';
 import { useIsomorphicEffect } from '@mantine/hooks';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { readRoom } from './lens-row';
+import { readRoom, readScale } from './lens-row';
 import { useLensSelectContext } from './LensSelect.context';
 
 export type LensSelectIndicatorVariant = 'default' | 'outline';
@@ -47,6 +47,11 @@ const defaultProps: Partial<LensSelectIndicatorProps> = {
   offset: 16,
 };
 
+/** The room before the center of an item: both sides of the ones before it, one side of its own. */
+function roomBefore(rooms: number[], index: number) {
+  return rooms.slice(0, index).reduce((sum, room) => sum + 2 * room, rooms[index]);
+}
+
 export const LensSelectIndicator = factory<LensSelectIndicatorFactory>((_props) => {
   const props = useProps('LensSelectIndicator', defaultProps, _props);
   const { ref, ...propsWithoutRef } = props as typeof props & { ref?: React.Ref<HTMLDivElement> };
@@ -79,14 +84,15 @@ export const LensSelectIndicator = factory<LensSelectIndicatorFactory>((_props) 
     // From where the row starts: its right side when the page reads from right to left
     const rtl = !isVertical && getComputedStyle(track).direction === 'rtl';
     const fromStart = rtl ? trackRect.right - itemRect.right : itemRect.left - trackRect.left;
-    const [offset, scale] = isVertical
-      ? [itemRect.top - trackRect.top + itemRect.height / 2, trackRect.height / track.offsetHeight]
-      : [fromStart + itemRect.width / 2, trackRect.width / track.offsetWidth];
+    const offset = isVertical
+      ? itemRect.top - trackRect.top + itemRect.height / 2
+      : fromStart + itemRect.width / 2;
     setIsRtl(rtl);
-    const openRoom = itemRefs.current.slice(0, activeIndex + 1).reduce((sum, item, i) => {
-      return sum + (item ? readRoom(item, isVertical) * (i < activeIndex ? 2 : 1) : 0);
-    }, 0);
-    const next = offset / (scale || 1) - openRoom;
+    const openRooms = itemRefs.current
+      .slice(0, activeIndex + 1)
+      .map((item) => (item ? readRoom(item, isVertical) : 0));
+    const next =
+      offset / readScale({ track, vertical: isVertical }) - roomBefore(openRooms, activeIndex);
     // A moving row is read to a fraction of a pixel: a new value would start the transition again
     setClosedOffset((current) => (Math.abs(current - next) < 0.5 ? current : next));
   }, [activeIndex, isVertical, trackRef, itemRefs]);
@@ -100,19 +106,20 @@ export const LensSelectIndicator = factory<LensSelectIndicatorFactory>((_props) 
     }
     const observer = new ResizeObserver(measure);
     observer.observe(track);
-    track.addEventListener('transitionend', measure);
+    const side = isVertical ? 'margin-top' : 'margin-left';
+    const handleEnd = (event: TransitionEvent) => event.propertyName === side && measure();
+    track.addEventListener('transitionend', handleEnd);
     return () => {
       observer.disconnect();
-      track.removeEventListener('transitionend', measure);
+      track.removeEventListener('transitionend', handleEnd);
     };
-  }, [measure, trackRef]);
+  }, [measure, isVertical, trackRef]);
 
   if (activeIndex < 0) {
     return null;
   }
 
-  const room = rooms.slice(0, activeIndex).reduce((sum, value) => sum + 2 * value, 0);
-  const offsetToItem = `calc((${closedOffset}px + var(--ls-item-size, 24px) * ${room + rooms[activeIndex]}) * ${isRtl ? -1 : 1})`;
+  const offsetToItem = `calc((${closedOffset}px + var(--ls-item-size, 24px) * ${roomBefore(rooms, activeIndex)}) * ${isRtl ? -1 : 1})`;
   const sizePx = `${size}px`;
   const offsetPx = `${offset}px`;
   const resolvedColor = color ? getThemeColor(color, theme) : undefined;
