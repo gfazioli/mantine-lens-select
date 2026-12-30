@@ -24,6 +24,7 @@ import {
   lensOver,
   lensUnder,
   probeLensRow,
+  readMagnification,
   readLensRow,
   readRooms,
   startPendingTransitions,
@@ -504,12 +505,12 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
 
   /**
    * Opens the lens at a position in the window. A mouse stays still while the row moves under it, so
-   * the lens is on what ends up there; a finger enlarges the item it touched, also while the row
-   * closes after the touch before.
+   * the lens is on what ends up there; a finger enlarges the item it touched, also in a row that is
+   * open already.
    * Returns the index of the item the lens is on, -1 when it reaches none.
    */
   const moveLens = useCallback(
-    (position: number, from: 'mouse' | 'touchstart' | 'touchmove'): number => {
+    (position: number, from: 'mouse' | 'touchmove' | { touched: number }): number => {
       const track = internalTrackRef.current;
       const nodes = items.map((_item: LensSelectItem, i: number) => itemRefs.current[i]);
       if (!track || nodes.length === 0 || nodes.some((node) => !node)) {
@@ -530,10 +531,15 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
         lensRange: range,
         room: maxRoom,
       });
-      if (from === 'touchstart') {
-        touchRef.current.offset = moved[closestItem(elements.items, position, !isHoriz)];
-      }
       const touch = from !== 'mouse';
+      if (typeof from === 'object') {
+        const index =
+          from.touched >= 0 ? from.touched : closestItem(elements.items, position, !isHoriz);
+        // As far from the center of the item as in the closed row, where it is not magnified
+        const distance = position * direction - row.centers[index] - moved[index];
+        const magnified = readMagnification(elements.items[index], !isHoriz);
+        touchRef.current.offset = moved[index] + distance - distance / magnified;
+      }
       const pointer = position * direction - (touch ? touchRef.current.offset : 0);
 
       // While the row opens the browser repeats the last mouse event, and reading a moving row is
@@ -565,6 +571,9 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
 
   const isAfterTouch = () => Date.now() - touchRef.current.time < TOUCH_MOUSE_DELAY;
 
+  const indexOfOption = (target: EventTarget) =>
+    itemRefs.current.findIndex((node) => node?.contains(target as Node));
+
   const handleMouseMove = (event: React.MouseEvent) => {
     if (isAfterTouch()) {
       return;
@@ -595,7 +604,7 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
     }
     state.index = moveLens(
       isHoriz ? touch.clientX : touch.clientY,
-      isStart ? 'touchstart' : 'touchmove'
+      isStart ? { touched: indexOfOption(event.target) } : 'touchmove'
     );
 
     // A finger that scrolls the page moves across the row: only one that follows it chooses
@@ -628,9 +637,7 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
       return;
     }
     // The row moved under the finger, so what is there now may not be the item it touched
-    const index = isAfterTouch()
-      ? touchRef.current.index
-      : itemRefs.current.findIndex((node) => node?.contains(event.target as Node));
+    const index = isAfterTouch() ? touchRef.current.index : indexOfOption(event.target);
     if (items[index]) {
       selectValue(items[index].value);
     }

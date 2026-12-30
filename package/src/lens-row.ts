@@ -249,7 +249,14 @@ export function readLensRow(
   return { row, direction, moved: painted.map((center, i) => center - centers[i]) };
 }
 
-/** The item a finger lands on: the closest one as it is painted, enlarged or not. */
+/** How much an item is magnified on the screen right now. */
+export function readMagnification(item: HTMLElement, vertical: boolean) {
+  const side = vertical ? 'height' : 'width';
+  const content = (item.firstElementChild ?? item).getBoundingClientRect()[side];
+  return content / item.getBoundingClientRect()[side] || 1;
+}
+
+/** The item a finger lands closest to, as the items are painted, enlarged or not. */
 export function closestItem(items: HTMLElement[], position: number, vertical: boolean) {
   const distances = items.map((item) => {
     const rect = (item.firstElementChild ?? item).getBoundingClientRect();
