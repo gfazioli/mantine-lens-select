@@ -11,6 +11,8 @@ export interface LensSelectContextValue {
   orientation: LensSelectOrientation;
   /** Room open on each side of an item, as a share of `itemSize`, keyed by index */
   rooms: number[];
+  /** Whether the row opens room at all, as `expandOnHover` asks */
+  expands: boolean;
   /** Whether items are rendered as pills (no custom view) */
   isPillMode: boolean;
   /** Ref to the track element */

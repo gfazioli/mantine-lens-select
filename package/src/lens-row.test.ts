@@ -4,6 +4,7 @@ import {
   lensUnder,
   probeLensRow,
   readLensRow,
+  roomShift,
   type LensRow,
 } from './lens-row';
 
@@ -84,9 +85,17 @@ describe('lensOver', () => {
   });
 });
 
+describe('roomShift', () => {
+  it('counts both sides of the items before, one of its own, less what the row goes back', () => {
+    expect(roomShift([1, 2, 4], 1, 0)).toBe(4);
+    expect(roomShift([1, 2, 4], 1, 0.5)).toBe(-3);
+    expect(roomShift([], 0, 0)).toBe(0);
+  });
+});
+
 describe('reading the row', () => {
   /** A centered row of 60px items 4px apart, with `margins` open, in a page that knows `4rem`. */
-  function fakeRow(margins: number[], { direction = 1, itemSize = '64px' } = {}) {
+  function fakeRow(margins: number[], { direction = 1, itemSize = '64px', own = 0 } = {}) {
     const style: Record<string, string> = {};
     const added = () => (style.paddingInlineEnd ? parseFloat(itemSize) : 0);
     const content = () => margins.reduce((sum, margin) => sum + 60 + 2 * margin, 4 * 2);
@@ -98,7 +107,12 @@ describe('reading the row', () => {
       height: 60,
     });
     const items = margins.map((margin, i) => ({
-      margin,
+      margin: margin + own,
+      style: {
+        getPropertyValue: (name: string) =>
+          name === '--ls-room' ? (margin ? '0.5' : '') : `${own}px`,
+        setProperty: () => {},
+      },
       getBoundingClientRect: () => {
         const before = margins.slice(0, i).reduce((sum, m) => sum + 64 + 2 * m, 0);
         return rect(left() + before + margin, 60);
@@ -138,7 +152,7 @@ describe('reading the row', () => {
   it.each([1, -1])('reads the closed row in the middle of a transition, direction %s', (way) => {
     const options = { lensRange: 3, room: 0.75 };
     const read = (margins: number[]) => {
-      const elements = fakeRow(margins, { direction: way });
+      const elements = fakeRow(margins, { direction: way, own: 6 });
       return readLensRow(elements, probeLensRow(elements, 24), options);
     };
     const closed = read([0, 0, 0]);

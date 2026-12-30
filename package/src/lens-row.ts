@@ -178,7 +178,7 @@ function readAxis({ items, vertical }: LensRowElements) {
 }
 
 /** How much a transform on an ancestor scales the row. */
-export function readScale({ track, vertical }: Pick<LensRowElements, 'track' | 'vertical'>) {
+function readScale({ track, vertical }: Pick<LensRowElements, 'track' | 'vertical'>) {
   const rect = track.getBoundingClientRect();
   const scale = vertical ? rect.height / track.offsetHeight : rect.width / track.offsetWidth;
   return Number.isFinite(scale) && Math.abs(scale - 1) > 0.01 ? scale : 1;
@@ -187,21 +187,28 @@ export function readScale({ track, vertical }: Pick<LensRowElements, 'track' | '
 /**
  * Makes the row longer by one item, reads it and puts it back before the browser paints. The room
  * goes in the padding because the items' margins may be in the middle of a transition.
+ * Returns the size of an item, `0` where the browser cannot tell, and how far back each position went.
  */
-export function probeLensRow(elements: LensRowElements, fallbackSize: number): LensProbe {
-  const { track, vertical } = elements;
+function growByOne(
+  { track, vertical }: Pick<LensRowElements, 'track' | 'vertical'>,
+  readPositions: () => number[]
+) {
   const side = vertical ? 'paddingBottom' : 'paddingInlineEnd';
-  const before = readAxis(elements).centers;
+  const before = readPositions();
   const inline = track.style[side];
   const padding = parseFloat(getComputedStyle(track)[side]) || 0;
   track.style[side] = `calc(${padding}px + var(--ls-item-size, 24px))`;
-  const measured = parseFloat(getComputedStyle(track)[side]) - padding;
-  const itemSize = measured > 0 ? measured : fallbackSize;
-  const after = readAxis(elements).centers;
+  const itemSize = Math.max(0, parseFloat(getComputedStyle(track)[side]) - padding || 0);
+  const after = readPositions();
   track.style[side] = inline;
+  return { itemSize, wentBack: before.map((position, i) => position - after[i]) };
+}
 
-  const growth = itemSize * readScale(elements);
-  return { itemSize, shifts: before.map((center, i) => (center - after[i]) / growth) };
+export function probeLensRow(elements: LensRowElements, fallbackSize: number): LensProbe {
+  const { itemSize, wentBack } = growByOne(elements, () => readAxis(elements).centers);
+  const size = itemSize || fallbackSize;
+  const growth = size * readScale(elements);
+  return { itemSize: size, shifts: wentBack.map((distance) => distance / growth) };
 }
 
 /** Reads the row as it is with no room open, at any moment of a transition. */
@@ -213,7 +220,7 @@ export function readLensRow(
   const { sizes, centers, direction } = readAxis(elements);
   const scale = readScale(elements);
   if (room > 0) {
-    const margins = elements.items.map((item) => scale * readRoom(item, elements.vertical));
+    const margins = readRooms(elements.items, elements.vertical).map((margin) => margin * scale);
     const grown = margins.reduce((sum, margin) => sum + 2 * margin, 0);
     let before = 0;
     margins.forEach((margin, i) => {
@@ -231,10 +238,106 @@ export function readLensRow(
   return { row, direction };
 }
 
-/** The room open on each side of an item right now, in px. */
-export function readRoom(item: HTMLElement, vertical: boolean) {
-  const { marginTop, marginLeft } = getComputedStyle(item);
-  return parseFloat(vertical ? marginTop : marginLeft) || 0;
+/** The room to give an item, on top of the margins it has from the caller. */
+export function roomStyle(room: number, vertical: boolean) {
+  if (room === 0) {
+    return {};
+  }
+  const [before, after] = ['before', 'after'].map(
+    (side) => `calc(var(--ls-margin-${side}, 0px) + var(--ls-item-size, 24px) * ${room})`
+  );
+  const margins = vertical
+    ? { marginTop: before, marginBottom: after }
+    : { marginLeft: before, marginRight: after };
+  return { '--ls-room': room, ...margins };
+}
+
+function isMarginMoving(item: HTMLElement) {
+  return item
+    .getAnimations?.()
+    .some((animation) => (animation as CSSTransition).transitionProperty?.startsWith('margin'));
+}
+
+/**
+ * The room open on each side of the items right now, in px. An item with no room has the margins
+ * of the caller, which are noted on it: the room is added to them, and measured from them.
+ */
+export function readRooms(items: HTMLElement[], vertical: boolean) {
+  return items.map((item) => {
+    const { marginTop, marginLeft, marginRight, marginBottom } = getComputedStyle(item);
+    const [before, after] = vertical ? [marginTop, marginBottom] : [marginLeft, marginRight];
+    if (item.style.getPropertyValue('--ls-room') === '' && !isMarginMoving(item)) {
+      item.style.setProperty('--ls-margin-before', before);
+      item.style.setProperty('--ls-margin-after', after);
+      return 0;
+    }
+    const own = parseFloat(item.style.getPropertyValue('--ls-margin-before')) || 0;
+    return (parseFloat(before) || 0) - own;
+  });
+}
+
+/**
+ * How far the center of an item moves when these rooms open: by the room before it, which is both
+ * sides of the items that come first and one side of its own, less what the row goes back to grow.
+ */
+export function roomShift(rooms: number[], index: number, shift: number) {
+  const before = rooms.slice(0, index).reduce((sum, room) => sum + 2 * room, rooms[index] ?? 0);
+  const grown = rooms.reduce((sum, room) => sum + 2 * room, 0);
+  return before - shift * grown;
+}
+
+interface IndicatorElements {
+  root: HTMLElement;
+  track: HTMLElement;
+  item: HTMLElement;
+  vertical: boolean;
+}
+
+/** The center of an item from where the indicator starts, in the px of the row whatever scales it. */
+function readCenter({ root, track, item, vertical }: IndicatorElements) {
+  const style = getComputedStyle(root);
+  const rtl = !vertical && style.direction === 'rtl';
+  const side = vertical ? 'Top' : rtl ? 'Right' : 'Left';
+  const padding = parseFloat(style[`padding${side}`]) || 0;
+
+  const rootRect = root.getBoundingClientRect();
+  const rect = item.getBoundingClientRect();
+  if (rect.width === 0 && item.offsetWidth > 0) {
+    // Scaled to nothing, as in a popover about to open: only the layout tells, to a whole pixel
+    const start = vertical ? track.offsetTop + item.offsetTop : track.offsetLeft + item.offsetLeft;
+    const size = vertical ? item.offsetHeight : item.offsetWidth;
+    return (rtl ? root.clientWidth - start - size : start) + size / 2 - padding;
+  }
+  const border = parseFloat(style[`border${side}Width`]) || 0;
+  const start = vertical
+    ? rect.top - rootRect.top
+    : rtl
+      ? rootRect.right - rect.right
+      : rect.left - rootRect.left;
+  const size = vertical ? rect.height : rect.width;
+  return (start + size / 2) / readScale({ track, vertical }) - border - padding;
+}
+
+/** Where the indicator goes for an item of the closed row, and how it follows the row that opens. */
+export interface LensAnchor {
+  offset: number;
+  /** As in `LensRow`, but from the start of the root and not of the page */
+  shift: number;
+}
+
+export function readAnchor(
+  elements: IndicatorElements,
+  items: HTMLElement[],
+  expands: boolean
+): LensAnchor {
+  const center = readCenter(elements);
+  if (!expands) {
+    return { offset: center, shift: 0 };
+  }
+  const { itemSize, wentBack } = growByOne(elements, () => [readCenter(elements)]);
+  const shift = itemSize > 0 ? wentBack[0] / itemSize : 0;
+  const rooms = readRooms(items, elements.vertical);
+  return { offset: center - roomShift(rooms, items.indexOf(elements.item), shift), shift };
 }
 
 /**
