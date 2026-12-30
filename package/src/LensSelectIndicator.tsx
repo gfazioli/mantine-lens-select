@@ -65,6 +65,7 @@ export const LensSelectIndicator = factory<LensSelectIndicatorFactory>((_props) 
   // Where the active item is with no room open in the row. The room is added in the style, so the
   // indicator moves in the same transition as the items instead of running after them.
   const [closedOffset, setClosedOffset] = useState(0);
+  const [isRtl, setIsRtl] = useState(false);
   const { trackRef, itemRefs, rooms } = ctx;
 
   const measure = useCallback(() => {
@@ -75,9 +76,13 @@ export const LensSelectIndicator = factory<LensSelectIndicatorFactory>((_props) 
     }
     const trackRect = track.getBoundingClientRect();
     const itemRect = activeItem.getBoundingClientRect();
+    // From where the row starts: its right side when the page reads from right to left
+    const rtl = !isVertical && getComputedStyle(track).direction === 'rtl';
+    const fromStart = rtl ? trackRect.right - itemRect.right : itemRect.left - trackRect.left;
     const [offset, scale] = isVertical
       ? [itemRect.top - trackRect.top + itemRect.height / 2, trackRect.height / track.offsetHeight]
-      : [itemRect.left - trackRect.left + itemRect.width / 2, trackRect.width / track.offsetWidth];
+      : [fromStart + itemRect.width / 2, trackRect.width / track.offsetWidth];
+    setIsRtl(rtl);
     const openRoom = itemRefs.current.slice(0, activeIndex + 1).reduce((sum, item, i) => {
       return sum + (item ? readRoom(item, isVertical) * (i < activeIndex ? 2 : 1) : 0);
     }, 0);
@@ -106,8 +111,8 @@ export const LensSelectIndicator = factory<LensSelectIndicatorFactory>((_props) 
     return null;
   }
 
-  const roomBefore = rooms.slice(0, activeIndex).reduce((sum, room) => sum + 2 * room, 0);
-  const offsetToItem = `calc(${closedOffset}px + var(--ls-item-size, 24px) * ${roomBefore + rooms[activeIndex]})`;
+  const room = rooms.slice(0, activeIndex).reduce((sum, value) => sum + 2 * value, 0);
+  const offsetToItem = `calc((${closedOffset}px + var(--ls-item-size, 24px) * ${room + rooms[activeIndex]}) * ${isRtl ? -1 : 1})`;
   const sizePx = `${size}px`;
   const offsetPx = `${offset}px`;
   const resolvedColor = color ? getThemeColor(color, theme) : undefined;

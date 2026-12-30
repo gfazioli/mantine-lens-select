@@ -232,6 +232,16 @@ describe('LensSelect', () => {
 
   // Home / End
 
+  it('follows the arrows in a right-to-left row', () => {
+    const { container } = render(<LensSelect data={TEST_DATA} style={{ direction: 'rtl' }} />);
+    const root = container.querySelector('[role="listbox"]')!;
+    const active = () => root.querySelector('[data-active]')?.getAttribute('data-index');
+    fireEvent.keyDown(root, { key: 'ArrowLeft' });
+    expect(active()).toBe('1');
+    fireEvent.keyDown(root, { key: 'ArrowRight' });
+    expect(active()).toBe('0');
+  });
+
   it('navigates to first item with Home', () => {
     const onChange = jest.fn();
     const { container } = render(

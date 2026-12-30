@@ -103,7 +103,7 @@ export interface LensSelectBaseProps {
   /** Min and max blur range in px, `[0, 3]` by default */
   blurRange?: [number, number];
 
-  /** Base size of each item in px, `24` by default. Supports responsive values. */
+  /** Base size of each item, `24` by default. A number of px or any CSS size. Supports responsive values. */
   itemSize?: StyleProp<number | string>;
 
   /** Gap between items, `10` by default. Supports responsive values. */
@@ -637,9 +637,11 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
       return;
     }
 
+    const isRtl = getComputedStyle(event.currentTarget).direction === 'rtl';
+    const [back, forward] = isRtl ? ['ArrowRight', 'ArrowLeft'] : ['ArrowLeft', 'ArrowRight'];
     const targets: Record<string, number> = {
-      [isHoriz ? 'ArrowLeft' : 'ArrowUp']: activeIndex - 1,
-      [isHoriz ? 'ArrowRight' : 'ArrowDown']: activeIndex + 1,
+      [isHoriz ? back : 'ArrowUp']: activeIndex - 1,
+      [isHoriz ? forward : 'ArrowDown']: activeIndex + 1,
       Home: 0,
       End: items.length - 1,
     };
