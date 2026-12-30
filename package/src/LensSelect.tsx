@@ -16,7 +16,7 @@ import {
   type MantineRadius,
   type StyleProp,
 } from '@mantine/core';
-import { useIsomorphicEffect, useMergedRef, useUncontrolled } from '@mantine/hooks';
+import { clamp, useIsomorphicEffect, useMergedRef, useUncontrolled } from '@mantine/hooks';
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   computeLensFactor,
@@ -420,8 +420,8 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
   const rootRef = useRef<HTMLDivElement>(null);
   const mergedRootRef = useMergedRef(ref, rootRef);
   const itemRefs = useRef<(HTMLDivElement | null)[]>([]);
-  const [pointerFactors, setPointerFactors] = useState<number[]>(() => items.map(() => 0));
-  const factorsRef = useRef<number[]>([]);
+  const closed = useMemo(() => items.map(() => 0), [items]);
+  const [pointerFactors, setPointerFactors] = useState(closed);
   const [isHovering, setIsHovering] = useState(false);
   const [keyboardFocus, setKeyboardFocus] = useState(false);
 
@@ -447,6 +447,8 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
 
   const isHoverMode = selectionMode === 'hover';
   const autoSelectOnHover = isHoverMode && !withWheel;
+  // With the wheel the lens stays on the selected item while the pointer is on the row
+  const wheelHovering = isHoverMode && withWheel;
 
   // Compute scale factors centered on a specific item index (wheel and keyboard)
   const computeIndexBasedFactors = useCallback(
@@ -458,16 +460,18 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
   );
 
   // Hover takes precedence. When the pointer leaves, follow the current selection again.
-  const keyboardLens = keyboardFocus && !isHovering && activeIndex >= 0;
+  const selectionLens = activeIndex >= 0 && (isHovering ? wheelHovering : keyboardFocus);
   const scaleFactors = useMemo(
-    () => (keyboardLens ? computeIndexBasedFactors(activeIndex) : pointerFactors),
-    [keyboardLens, computeIndexBasedFactors, activeIndex, pointerFactors]
+    () => (selectionLens ? computeIndexBasedFactors(activeIndex) : pointerFactors),
+    [selectionLens, computeIndexBasedFactors, activeIndex, pointerFactors]
   );
-  const rooms = useMemo(
-    () => items.map((_item: LensSelectItem, i: number) => maxRoom * (scaleFactors[i] ?? 0)),
-    [items, maxRoom, scaleFactors]
+  const openRooms = useMemo(
+    () => (maxRoom > 0 ? closed.map((_, i) => maxRoom * (scaleFactors[i] ?? 0)) : null),
+    [closed, maxRoom, scaleFactors]
   );
-  const lensActive = isHovering || keyboardLens;
+  // The same array while no room opens, so the indicator has nothing to measure
+  const rooms = openRooms ?? closed;
+  const lensActive = isHovering || selectionLens;
 
   const selectValue = useCallback(
     (nextValue: string | number) => {
@@ -478,14 +482,13 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
     [_value, handleChange]
   );
 
-  // Read once each time the lens opens, dropped when it closes
-  const probeRef = useRef<LensProbe | null>(null);
-  const lastPointerRef = useRef<number | null>(null);
+  // Kept from when the lens opens to when it closes: the row is probed once in between
+  const lensRef = useRef<{ probe: LensProbe; at: number; largest: number } | null>(null);
 
   /**
    * Opens the lens at a position in the window. A mouse stays still while the row moves under it, so
    * the lens is on what ends up there; a finger enlarges the item it touched.
-   * Returns the index of the item nearest to it.
+   * Returns the index of the item the lens is on, -1 when it reaches none.
    */
   const moveLens = useCallback(
     (position: number, { touch }: { touch: boolean }): number => {
@@ -496,15 +499,13 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
       }
 
       const elements = { track, items: nodes as HTMLElement[], vertical: !isHoriz };
-      if (probeRef.current?.shifts.length !== nodes.length) {
+      if (lensRef.current?.probe.shifts.length !== nodes.length) {
         const baseItemSize = getBaseValue(itemSize);
-        probeRef.current = probeLensRow(
-          elements,
-          typeof baseItemSize === 'number' ? baseItemSize : 24
-        );
-        lastPointerRef.current = null;
+        const fallbackSize = typeof baseItemSize === 'number' ? baseItemSize : 24;
+        lensRef.current = { probe: probeLensRow(elements, fallbackSize), at: NaN, largest: -1 };
       }
-      const { row, direction } = readLensRow(elements, probeRef.current, {
+      const lens = lensRef.current;
+      const { row, direction } = readLensRow(elements, lens.probe, {
         lensRange: range,
         room: maxRoom,
       });
@@ -513,11 +514,11 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
       // While the row opens the browser repeats the last mouse event, and reading a moving row is
       // exact to a fraction of a pixel only: the same place must not start the transition again.
       const fromRow = pointer - row.centers[0];
-      const last = lastPointerRef.current;
-      if (maxRoom === 0 || last === null || Math.abs(fromRow - last) >= 0.5) {
-        lastPointerRef.current = fromRow;
+      if (maxRoom === 0 || !(Math.abs(fromRow - lens.at) < 0.5)) {
         const factors = touch ? lensOver(row, pointer) : lensUnder(row, pointer);
-        factorsRef.current = factors;
+        const most = Math.max(...factors);
+        lens.at = fromRow;
+        lens.largest = most > 0 ? factors.indexOf(most) : -1;
         setPointerFactors(factors);
       }
       setIsHovering(true);
@@ -526,21 +527,16 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
         const distances = row.centers.map((center) => Math.abs(center - pointer));
         return distances.indexOf(Math.min(...distances));
       }
-      const largest = Math.max(...factorsRef.current);
-      return largest > 0 ? factorsRef.current.indexOf(largest) : -1;
+      return lens.largest;
     },
     [items, itemSize, isHoriz, range, maxRoom]
   );
 
   const closeLens = useCallback(() => {
-    probeRef.current = null;
-    lastPointerRef.current = null;
-    setPointerFactors(items.map(() => 0));
+    lensRef.current = null;
+    setPointerFactors(closed);
     setIsHovering(false);
-  }, [items]);
-
-  // In wheel mode: show genius effect on selected item when hovering
-  const wheelHovering = isHoverMode && withWheel;
+  }, [closed]);
 
   const touchRef = useRef({ time: -Infinity, index: -1, startX: 0, startY: 0, moved: false });
   const isAfterTouch = () => Date.now() - touchRef.current.time < TOUCH_MOUSE_DELAY;
@@ -550,11 +546,7 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
       return;
     }
     if (wheelHovering) {
-      // In hover+wheel: no cursor-based effect, just mark as hovering
-      if (!isHovering) {
-        setIsHovering(true);
-        setPointerFactors(computeIndexBasedFactors(activeIndex));
-      }
+      setIsHovering(true);
       return;
     }
     const index = moveLens(isHoriz ? event.clientX : event.clientY, { touch: false });
@@ -622,7 +614,7 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
     (index: number) => {
       const target = loop
         ? ((index % items.length) + items.length) % items.length
-        : Math.max(0, Math.min(items.length - 1, index));
+        : clamp(index, 0, items.length - 1);
       if (items[target]) {
         selectValue(items[target].value);
       }
@@ -653,12 +645,9 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
   };
 
   // Wheel navigation — same pattern as DepthSelect: simple deltaY + cooldown
-  const navigateToRef = useRef(navigateTo);
-  const activeIndexRef = useRef(activeIndex);
-  const computeFactorsRef = useRef(computeIndexBasedFactors);
-  navigateToRef.current = navigateTo;
-  activeIndexRef.current = activeIndex;
-  computeFactorsRef.current = computeIndexBasedFactors;
+  const stepRef = useRef<(step: number) => void>(() => {});
+  stepRef.current = (step) =>
+    setPointerFactors(computeIndexBasedFactors(navigateTo(activeIndex + step)));
 
   useEffect(() => {
     const node = rootRef.current;
@@ -676,8 +665,7 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
         return;
       }
       cooldown = true;
-      const index = navigateToRef.current(activeIndexRef.current + (event.deltaY > 0 ? 1 : -1));
-      setPointerFactors(computeFactorsRef.current(index));
+      stepRef.current(event.deltaY > 0 ? 1 : -1);
       setTimeout(() => {
         cooldown = false;
       }, duration);
@@ -741,14 +729,12 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
       items,
       activeValue: _value,
       orientation: orientation ?? 'horizontal',
-      scaleFactors,
       rooms,
-      isHovering,
       isPillMode,
       trackRef: internalTrackRef,
       itemRefs,
     }),
-    [getStyles, items, _value, orientation, scaleFactors, rooms, isHovering, isPillMode, itemRefs]
+    [getStyles, items, _value, orientation, rooms, isPillMode, itemRefs]
   );
 
   return (

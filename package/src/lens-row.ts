@@ -1,6 +1,3 @@
-/** One number per item, `1` for the most enlarged item and `0` for the ones the lens does not reach. */
-export type LensFactors = number[];
-
 /**
  * The row along its main axis, in px, as it is with no room open between the items. Positions grow
  * from the first item to the last, in every orientation and direction.
@@ -115,7 +112,7 @@ function openRow({ sizes, centers, shifts, range, room }: LensRow, at: number, g
     behind = place(previous, behind) + (previous > 0 ? gapAfter(previous - 1) : 0);
   }
 
-  const factors: LensFactors = distances.map((distance) => computeLensFactor(distance, range));
+  const factors: number[] = distances.map((distance) => computeLensFactor(distance, range));
   const grown = factors.reduce((sum, factor) => sum + 2 * room * factor, 0);
   const position =
     centers[0] + room * factors[0] - shifts[0] * grown + (at < centers[0] ? -1 : 1) * distances[0];
@@ -133,7 +130,7 @@ function withGrowth<T extends { grown: number }>(row: LensRow, open: (growth: nu
 }
 
 /** The lens over a point of the closed row: what is there is enlarged, wherever the row puts it. */
-export function lensOver(row: LensRow, at: number): LensFactors {
+export function lensOver(row: LensRow, at: number): number[] {
   if (row.centers.length === 0) {
     return [];
   }
@@ -141,7 +138,7 @@ export function lensOver(row: LensRow, at: number): LensFactors {
 }
 
 /** The lens under a pointer that stays still while the row opens around it. */
-export function lensUnder(row: LensRow, pointer: number): LensFactors {
+export function lensUnder(row: LensRow, pointer: number): number[] {
   const last = row.centers.length - 1;
   if (last < 0) {
     return [];
@@ -149,6 +146,9 @@ export function lensUnder(row: LensRow, pointer: number): LensFactors {
   // Beyond the reach of the lens nothing opens, so the closed row ends where the open one does
   const from = Math.min(row.centers[0] - row.sizes[0] / 2 - row.range, pointer);
   const to = Math.max(row.centers[last] + row.sizes[last] / 2 + row.range, pointer);
+  if (row.room === 0) {
+    return lensOver(row, pointer);
+  }
   return withGrowth(row, (growth) => {
     const at = bisect(from, to, (value) => openRow(row, value, growth).position < pointer);
     return openRow(row, at, growth);
@@ -168,7 +168,7 @@ interface LensRowElements {
   vertical: boolean;
 }
 
-function readCenters({ items, vertical }: LensRowElements) {
+function readAxis({ items, vertical }: LensRowElements) {
   const rects = items.map((item) => item.getBoundingClientRect());
   const sizes = rects.map((rect) => (vertical ? rect.height : rect.width));
   const centers = rects.map((rect, i) => (vertical ? rect.top : rect.left) + sizes[i] / 2);
@@ -178,7 +178,7 @@ function readCenters({ items, vertical }: LensRowElements) {
 }
 
 /** How much a transform on an ancestor scales the row. */
-function readScale({ track, vertical }: LensRowElements) {
+export function readScale({ track, vertical }: Pick<LensRowElements, 'track' | 'vertical'>) {
   const rect = track.getBoundingClientRect();
   const scale = vertical ? rect.height / track.offsetHeight : rect.width / track.offsetWidth;
   return Number.isFinite(scale) && Math.abs(scale - 1) > 0.01 ? scale : 1;
@@ -191,13 +191,13 @@ function readScale({ track, vertical }: LensRowElements) {
 export function probeLensRow(elements: LensRowElements, fallbackSize: number): LensProbe {
   const { track, vertical } = elements;
   const side = vertical ? 'paddingBottom' : 'paddingInlineEnd';
-  const before = readCenters(elements).centers;
+  const before = readAxis(elements).centers;
   const inline = track.style[side];
   const padding = parseFloat(getComputedStyle(track)[side]) || 0;
   track.style[side] = `calc(${padding}px + var(--ls-item-size, 24px))`;
   const measured = parseFloat(getComputedStyle(track)[side]) - padding;
   const itemSize = measured > 0 ? measured : fallbackSize;
-  const after = readCenters(elements).centers;
+  const after = readAxis(elements).centers;
   track.style[side] = inline;
 
   const growth = itemSize * readScale(elements);
@@ -210,7 +210,7 @@ export function readLensRow(
   { itemSize, shifts }: LensProbe,
   { lensRange, room }: { lensRange: number; room: number }
 ) {
-  const { sizes, centers, direction } = readCenters(elements);
+  const { sizes, centers, direction } = readAxis(elements);
   const scale = readScale(elements);
   if (room > 0) {
     const margins = elements.items.map((item) => scale * readRoom(item, elements.vertical));

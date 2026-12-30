@@ -503,6 +503,23 @@ describe('LensSelect', () => {
     expect(onChange.mock.calls).toEqual([['item-5']]);
   });
 
+  it('keeps the lens on the selected item while the pointer rests on a wheel row', () => {
+    const { container, getAllByRole } = render(
+      <LensSelect data={TEST_DATA} selectionMode="hover" withWheel />
+    );
+    const root = container.querySelector('[role="listbox"]')!;
+    const enlarged = () =>
+      getAllByRole('option').findIndex(
+        (option) => (option.firstElementChild as HTMLElement).style.transform === 'scale(2)'
+      );
+    fireEvent.mouseMove(getAllByRole('option')[4]);
+    expect(enlarged()).toBe(0);
+    fireEvent.wheel(root, { deltaY: 100 });
+    expect(enlarged()).toBe(1);
+    fireEvent.keyDown(root, { key: 'End' });
+    expect(enlarged()).toBe(4);
+  });
+
   // Names
 
   it('names an option without a view after its value', () => {
