@@ -347,3 +347,23 @@ export function ItemSizes() {
     </Stack>
   );
 }
+
+export function ItemSizeByBreakpoint() {
+  return (
+    <LensSelect
+      data={EMOJI_DATA}
+      itemSize={{ base: 20, sm: '4rem' }}
+      magnification={2.5}
+      expandOnHover
+      withIndicator
+    />
+  );
+}
+
+export function RightToLeft() {
+  return (
+    <div dir="rtl">
+      <LensSelect data={EMOJI_DATA} itemSize={36} expandOnHover withIndicator />
+    </div>
+  );
+}
