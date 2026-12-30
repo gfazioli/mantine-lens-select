@@ -83,6 +83,16 @@ externally:
 
 <Demo data={demos.controlled} />
 
+## Item size
+
+`itemSize` takes a number of pixels, any CSS size such as `2rem`, or one value per breakpoint. The
+reach of the lens, which is `lensRange` times the size of an item, and the room that `expandOnHover`
+opens follow the size in use:
+
+```tsx
+<LensSelect data={data} itemSize={{ base: 28, sm: '3rem' }} expandOnHover />
+```
+
 ## Variants
 
 Both `LensSelect` and `LensSelect.Indicator` support
@@ -138,10 +148,29 @@ Tab to the track to magnify the selected item and its neighbors. The lens follow
 as you move with the keyboard. While the pointer is over the track, it controls the lens. Move it
 away to return to the selection, or tab out of the track to end keyboard magnification.
 
+In a page that reads from right to left the two horizontal arrows swap, so each one moves the
+selection the way it points. Your own `onKeyDown` runs before the component's: call
+`event.preventDefault()` in it to keep a key for yourself.
+
 The track is a `listbox` and each item an `option`, with the active one advertised through
 `aria-activedescendant`, so screen readers announce the selection as it moves. The items are
 deliberately not individual tab stops: that keeps the tab order of a page with several selects
 predictable.
+
+## Names for screen readers
+
+Name the row with `aria-label`, or with `aria-labelledby` when its title is already on the page.
+`ariaLabel` does the same as `aria-label`, which wins when both are there.
+
+Each option is named after what it shows: the text of its `view`, or the `alt` of its picture. An
+option with no `view`, as in count mode, is named after its value. With `renderItem` the name is what
+you render, so give an item made only of shapes an `alt` or a visually hidden text.
+
+## Touch
+
+The item under the finger grows as soon as it is touched. A finger that moves along the row takes the
+lens with it, one that moves across the row scrolls the page. A tap chooses the item it touched; with
+`selectionMode="hover"` a finger that moves along the row chooses as it goes.
 
 ## Use Cases
 

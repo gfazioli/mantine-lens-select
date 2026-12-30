@@ -40,7 +40,7 @@ The [Mantine Lens Select](https://gfazioli.github.io/mantine-lens-select/) compo
 - Horizontal and vertical orientation support
 - Configurable magnification, lens range, scale, opacity, and blur effects
 - Controlled and uncontrolled modes via value/defaultValue/onChange
-- Keyboard navigation (Arrow keys, Home, End) with optional loop
+- Keyboard navigation (Arrow keys, Home, End) with optional loop: the lens follows the selection
 - Mouse wheel and touch/swipe navigation
 - Custom item rendering via renderItem callback
 - LensSelect.Indicator compound component for selection indicator
