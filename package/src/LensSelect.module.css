@@ -22,11 +22,13 @@
   align-items: flex-end;
   gap: var(--ls-gap, 10px);
   position: relative;
-  touch-action: none;
+  /* A finger along the row moves the lens, one across it scrolls the page */
+  touch-action: pan-y pinch-zoom;
 
   &[data-orientation='vertical'] {
     flex-direction: column;
     align-items: center;
+    touch-action: pan-x pinch-zoom;
   }
 }
 
@@ -40,6 +42,8 @@
   cursor: pointer;
   user-select: none;
   overflow: visible;
+  /* The room of `expandOnHover` opens together with the item, see `.itemContent` */
+  transition: margin var(--ls-transition-duration, 200ms) var(--ls-easing, ease-out);
 
   [data-orientation='vertical'] > & {
     align-items: center;
@@ -161,6 +165,7 @@
 }
 
 @media (prefers-reduced-motion) {
+  .item,
   .itemContent,
   .indicator {
     transition: none;

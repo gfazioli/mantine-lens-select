@@ -9,7 +9,9 @@ import {
   useProps,
   type MantineColor,
 } from '@mantine/core';
-import React, { useEffect, useMemo, useState } from 'react';
+import { useIsomorphicEffect } from '@mantine/hooks';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { readRoom } from './lens-row';
 import { useLensSelectContext } from './LensSelect.context';
 
 export type LensSelectIndicatorVariant = 'default' | 'outline';
@@ -58,53 +60,54 @@ export const LensSelectIndicator = factory<LensSelectIndicatorFactory>((_props) 
     [ctx.items, ctx.activeValue]
   );
 
-  // Track the real DOM position of the active item relative to the track
-  const [indicatorOffset, setIndicatorOffset] = useState(0);
+  const isVertical = ctx.orientation === 'vertical';
 
-  useEffect(() => {
-    if (activeIndex < 0) {
+  // Where the active item is with no room open in the row. The room is added in the style, so the
+  // indicator moves in the same transition as the items instead of running after them.
+  const [closedOffset, setClosedOffset] = useState(0);
+  const { trackRef, itemRefs, rooms } = ctx;
+
+  const measure = useCallback(() => {
+    const track = trackRef.current;
+    const activeItem = itemRefs.current[activeIndex];
+    if (!track || !activeItem) {
       return;
     }
+    const trackRect = track.getBoundingClientRect();
+    const itemRect = activeItem.getBoundingClientRect();
+    const [offset, scale] = isVertical
+      ? [itemRect.top - trackRect.top + itemRect.height / 2, trackRect.height / track.offsetHeight]
+      : [itemRect.left - trackRect.left + itemRect.width / 2, trackRect.width / track.offsetWidth];
+    const openRoom = itemRefs.current.slice(0, activeIndex + 1).reduce((sum, item, i) => {
+      return sum + (item ? readRoom(item, isVertical) * (i < activeIndex ? 2 : 1) : 0);
+    }, 0);
+    const next = offset / (scale || 1) - openRoom;
+    // A moving row is read to a fraction of a pixel: a new value would start the transition again
+    setClosedOffset((current) => (Math.abs(current - next) < 0.5 ? current : next));
+  }, [activeIndex, isVertical, trackRef, itemRefs]);
 
-    const updatePosition = () => {
-      const track = ctx.trackRef.current;
-      const activeEl = ctx.itemRefs.current[activeIndex];
-      if (!track || !activeEl) {
-        return;
-      }
+  useIsomorphicEffect(measure, [measure, rooms, ctx.items]);
 
-      const trackRect = track.getBoundingClientRect();
-      const itemRect = activeEl.getBoundingClientRect();
-      const isVertical = ctx.orientation === 'vertical';
-
-      if (isVertical) {
-        setIndicatorOffset(itemRect.top - trackRect.top + itemRect.height / 2);
-      } else {
-        setIndicatorOffset(itemRect.left - trackRect.left + itemRect.width / 2);
-      }
-    };
-
-    // Update immediately and on each animation frame while hovering
-    updatePosition();
-
-    // Use a RAF loop to keep in sync with CSS transitions
-    let rafId: number;
-    const loop = () => {
-      updatePosition();
-      rafId = requestAnimationFrame(loop);
-    };
-    rafId = requestAnimationFrame(loop);
-
+  useEffect(() => {
+    const track = trackRef.current;
+    if (!track) {
+      return;
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(track);
+    track.addEventListener('transitionend', measure);
     return () => {
-      cancelAnimationFrame(rafId);
+      observer.disconnect();
+      track.removeEventListener('transitionend', measure);
     };
-  }, [activeIndex, ctx.trackRef, ctx.itemRefs, ctx.orientation, ctx.scaleFactors]);
+  }, [measure, trackRef]);
 
   if (activeIndex < 0) {
     return null;
   }
 
-  const isVertical = ctx.orientation === 'vertical';
+  const roomBefore = rooms.slice(0, activeIndex).reduce((sum, room) => sum + 2 * room, 0);
+  const offsetToItem = `calc(${closedOffset}px + var(--ls-item-size, 24px) * ${roomBefore + rooms[activeIndex]})`;
   const sizePx = `${size}px`;
   const offsetPx = `${offset}px`;
   const resolvedColor = color ? getThemeColor(color, theme) : undefined;
@@ -113,7 +116,7 @@ export const LensSelectIndicator = factory<LensSelectIndicatorFactory>((_props) 
     '--ls-indicator-size': sizePx,
     '--ls-indicator-offset': offsetPx,
     ...(resolvedColor ? { '--ls-indicator-color': resolvedColor } : {}),
-    transform: isVertical ? `translateY(${indicatorOffset}px)` : `translateX(${indicatorOffset}px)`,
+    transform: `translate${isVertical ? 'Y' : 'X'}(${offsetToItem})`,
   } as React.CSSProperties;
 
   return (

@@ -2,6 +2,7 @@ import {
   Box,
   BoxProps,
   createVarsResolver,
+  ElementProps,
   factory,
   Factory,
   getBaseValue,
@@ -15,8 +16,17 @@ import {
   type MantineRadius,
   type StyleProp,
 } from '@mantine/core';
-import { useMergedRef, useUncontrolled } from '@mantine/hooks';
+import { useIsomorphicEffect, useMergedRef, useUncontrolled } from '@mantine/hooks';
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import {
+  computeLensFactor,
+  lensOver,
+  lensUnder,
+  probeLensRow,
+  readLensRow,
+  startPendingTransitions,
+  type LensProbe,
+} from './lens-row';
 import { LensSelectProvider, type LensSelectOrientation } from './LensSelect.context';
 import { LensSelectIndicator, type LensSelectIndicatorProps } from './LensSelectIndicator';
 import { LensSelectMediaVariables } from './LensSelectMediaVariables';
@@ -147,7 +157,7 @@ export interface LensSelectBaseProps {
   /** Props passed to the built-in LensSelect.Indicator when `withIndicator` is true */
   indicatorProps?: LensSelectIndicatorProps;
 
-  /** Accessible label for the component */
+  /** Accessible label for the component. `aria-label`, when given, wins over it. */
   ariaLabel?: string;
 
   /** Children (e.g. LensSelect.Indicator) */
@@ -172,7 +182,11 @@ export interface LensSelectBaseProps {
 }
 
 export interface LensSelectProps
-  extends BoxProps, LensSelectBaseProps, StylesApiProps<LensSelectFactory> {}
+  extends
+    BoxProps,
+    LensSelectBaseProps,
+    StylesApiProps<LensSelectFactory>,
+    ElementProps<'div', keyof LensSelectBaseProps> {}
 
 export type LensSelectFactory = Factory<{
   props: LensSelectProps;
@@ -303,20 +317,17 @@ function generateItems(
   }));
 }
 
-/**
- * Compute a magnification factor using a cosine-based easing.
- * Returns 0 when distance >= maxRange, 1 when distance === 0.
- */
-function computeLensFactor(distance: number, maxRange: number): number {
-  if (maxRange <= 0 || distance >= maxRange) {
-    return 0;
+/** Whether the focus came from the keyboard. jsdom, where apps run their tests, may not know it. */
+function isFocusVisible(node: HTMLElement) {
+  try {
+    return node.matches(':focus-visible');
+  } catch {
+    return false;
   }
-  if (distance <= 0) {
-    return 1;
-  }
-  // Cosine easing: smooth bell-curve falloff
-  return (1 + Math.cos((Math.PI * distance) / maxRange)) / 2;
 }
+
+/** A touch is followed by mouse events for the pages that know no fingers: they arrive within this. */
+const TOUCH_MOUSE_DELAY = 1000;
 
 export const LensSelect = factory<LensSelectFactory>((_props) => {
   const props = useProps('LensSelect', defaultProps, _props);
@@ -366,6 +377,12 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
     vars,
     className,
     mod,
+    'aria-label': ariaLabelAttribute,
+    role,
+    tabIndex,
+    onKeyDown,
+    onFocus,
+    onBlur,
     ...others
   } = propsWithoutRef;
 
@@ -404,6 +421,7 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
   const mergedRootRef = useMergedRef(ref, rootRef);
   const itemRefs = useRef<(HTMLDivElement | null)[]>([]);
   const [pointerFactors, setPointerFactors] = useState<number[]>(() => items.map(() => 0));
+  const factorsRef = useRef<number[]>([]);
   const [isHovering, setIsHovering] = useState(false);
   const [keyboardFocus, setKeyboardFocus] = useState(false);
 
@@ -422,10 +440,10 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
   const baseId = useId();
   const getOptionId = (index: number) => `${baseId}-option-${index}`;
 
-  // Resolve item size in px for distance calculations
-  const baseItemSize = getBaseValue(itemSize) as number | string;
-  const itemSizePx = typeof baseItemSize === 'number' ? baseItemSize : 24;
-  const maxRange = (lensRange ?? 3) * itemSizePx;
+  const isHoriz = orientation === 'horizontal';
+  const range = lensRange ?? 3;
+  // Room on each side of a fully magnified item, as a share of `itemSize`
+  const maxRoom = expandOnHover && withScale ? Math.max(0, ((magnification ?? 2) - 1) / 2) : 0;
 
   const isHoverMode = selectionMode === 'hover';
   const autoSelectOnHover = isHoverMode && !withWheel;
@@ -433,161 +451,212 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
   // Compute scale factors centered on a specific item index (wheel and keyboard)
   const computeIndexBasedFactors = useCallback(
     (centerIndex: number) =>
-      items.map((_item: LensSelectItem, i: number) => {
-        const distance = Math.abs(i - centerIndex) * itemSizePx;
-        return computeLensFactor(distance, maxRange);
-      }),
-    [items, itemSizePx, maxRange]
+      items.map((_item: LensSelectItem, i: number) =>
+        computeLensFactor(Math.abs(i - centerIndex), range)
+      ),
+    [items, range]
   );
 
   // Hover takes precedence. When the pointer leaves, follow the current selection again.
   const keyboardLens = keyboardFocus && !isHovering && activeIndex >= 0;
-  const scaleFactors = keyboardLens ? computeIndexBasedFactors(activeIndex) : pointerFactors;
+  const scaleFactors = useMemo(
+    () => (keyboardLens ? computeIndexBasedFactors(activeIndex) : pointerFactors),
+    [keyboardLens, computeIndexBasedFactors, activeIndex, pointerFactors]
+  );
+  const rooms = useMemo(
+    () => items.map((_item: LensSelectItem, i: number) => maxRoom * (scaleFactors[i] ?? 0)),
+    [items, maxRoom, scaleFactors]
+  );
   const lensActive = isHovering || keyboardLens;
 
-  // Compute scale factors based on cursor position (for hover/click mode)
-  const updateScaleFactorsFromCursor = useCallback(
-    (cursorPos: number) => {
+  const selectValue = useCallback(
+    (nextValue: string | number) => {
+      if (nextValue !== _value) {
+        handleChange(nextValue);
+      }
+    },
+    [_value, handleChange]
+  );
+
+  // Read once each time the lens opens, dropped when it closes
+  const probeRef = useRef<LensProbe | null>(null);
+  const lastPointerRef = useRef<number | null>(null);
+
+  /**
+   * Opens the lens at a position in the window. A mouse stays still while the row moves under it, so
+   * the lens is on what ends up there; a finger enlarges the item it touched.
+   * Returns the index of the item nearest to it.
+   */
+  const moveLens = useCallback(
+    (position: number, { touch }: { touch: boolean }): number => {
       const track = internalTrackRef.current;
-      if (!track) {
-        return;
+      const nodes = items.map((_item: LensSelectItem, i: number) => itemRefs.current[i]);
+      if (!track || nodes.length === 0 || nodes.some((node) => !node)) {
+        return -1;
       }
 
-      const newFactors = items.map((_item: LensSelectItem, i: number) => {
-        const el = itemRefs.current[i];
-        if (!el) {
-          return 0;
-        }
-
-        const rect = el.getBoundingClientRect();
-        const isHoriz = orientation === 'horizontal';
-        const center = isHoriz ? rect.left + rect.width / 2 : rect.top + rect.height / 2;
-        const distance = Math.abs(cursorPos - center);
-        return computeLensFactor(distance, maxRange);
+      const elements = { track, items: nodes as HTMLElement[], vertical: !isHoriz };
+      if (probeRef.current?.shifts.length !== nodes.length) {
+        const baseItemSize = getBaseValue(itemSize);
+        probeRef.current = probeLensRow(
+          elements,
+          typeof baseItemSize === 'number' ? baseItemSize : 24
+        );
+        lastPointerRef.current = null;
+      }
+      const { row, direction } = readLensRow(elements, probeRef.current, {
+        lensRange: range,
+        room: maxRoom,
       });
+      const pointer = position * direction;
 
-      setPointerFactors(newFactors);
-
-      // In hover mode without wheel, auto-select the item closest to cursor
-      if (autoSelectOnHover) {
-        let maxFactor = 0;
-        let maxIndex = -1;
-        newFactors.forEach((f: number, i: number) => {
-          if (f > maxFactor) {
-            maxFactor = f;
-            maxIndex = i;
-          }
-        });
-        if (maxIndex >= 0 && items[maxIndex].value !== _value) {
-          handleChange(items[maxIndex].value);
-        }
+      // While the row opens the browser repeats the last mouse event, and reading a moving row is
+      // exact to a fraction of a pixel only: the same place must not start the transition again.
+      const fromRow = pointer - row.centers[0];
+      const last = lastPointerRef.current;
+      if (maxRoom === 0 || last === null || Math.abs(fromRow - last) >= 0.5) {
+        lastPointerRef.current = fromRow;
+        const factors = touch ? lensOver(row, pointer) : lensUnder(row, pointer);
+        factorsRef.current = factors;
+        setPointerFactors(factors);
       }
+      setIsHovering(true);
+
+      if (touch) {
+        const distances = row.centers.map((center) => Math.abs(center - pointer));
+        return distances.indexOf(Math.min(...distances));
+      }
+      const largest = Math.max(...factorsRef.current);
+      return largest > 0 ? factorsRef.current.indexOf(largest) : -1;
     },
-    [items, orientation, maxRange, autoSelectOnHover, _value, handleChange]
+    [items, itemSize, isHoriz, range, maxRoom]
   );
 
-  // In wheel mode: show genius effect on selected item when hovering
-  const wheelHovering = isHoverMode && withWheel;
-
-  const handleMouseMove = useCallback(
-    (e: React.MouseEvent) => {
-      if (wheelHovering) {
-        // In hover+wheel: no cursor-based effect, just mark as hovering
-        if (!isHovering) {
-          setIsHovering(true);
-          setPointerFactors(computeIndexBasedFactors(activeIndex));
-        }
-      } else {
-        const pos = orientation === 'horizontal' ? e.clientX : e.clientY;
-        updateScaleFactorsFromCursor(pos);
-        if (!isHovering) {
-          setIsHovering(true);
-        }
-      }
-    },
-    [
-      wheelHovering,
-      orientation,
-      updateScaleFactorsFromCursor,
-      isHovering,
-      activeIndex,
-      computeIndexBasedFactors,
-    ]
-  );
-
-  const handleTouchMove = useCallback(
-    (e: React.TouchEvent) => {
-      if (wheelHovering) {
-        return;
-      }
-      const touch = e.touches[0];
-      if (!touch) {
-        return;
-      }
-      const pos = orientation === 'horizontal' ? touch.clientX : touch.clientY;
-      updateScaleFactorsFromCursor(pos);
-      if (!isHovering) {
-        setIsHovering(true);
-      }
-    },
-    [wheelHovering, orientation, updateScaleFactorsFromCursor, isHovering]
-  );
-
-  const handleMouseLeave = useCallback(() => {
+  const closeLens = useCallback(() => {
+    probeRef.current = null;
+    lastPointerRef.current = null;
     setPointerFactors(items.map(() => 0));
     setIsHovering(false);
   }, [items]);
 
+  // In wheel mode: show genius effect on selected item when hovering
+  const wheelHovering = isHoverMode && withWheel;
+
+  const touchRef = useRef({ time: -Infinity, index: -1, startX: 0, startY: 0, moved: false });
+  const isAfterTouch = () => Date.now() - touchRef.current.time < TOUCH_MOUSE_DELAY;
+
+  const handleMouseMove = (event: React.MouseEvent) => {
+    if (isAfterTouch()) {
+      return;
+    }
+    if (wheelHovering) {
+      // In hover+wheel: no cursor-based effect, just mark as hovering
+      if (!isHovering) {
+        setIsHovering(true);
+        setPointerFactors(computeIndexBasedFactors(activeIndex));
+      }
+      return;
+    }
+    const index = moveLens(isHoriz ? event.clientX : event.clientY, { touch: false });
+    if (autoSelectOnHover && index >= 0) {
+      selectValue(items[index].value);
+    }
+  };
+
+  const handleTouch = (event: React.TouchEvent) => {
+    const touch = event.touches[0];
+    if (!touch) {
+      return;
+    }
+    const isStart = event.type === 'touchstart';
+    const state = touchRef.current;
+    if (isStart) {
+      Object.assign(state, { startX: touch.clientX, startY: touch.clientY, moved: false });
+    }
+    state.time = Date.now();
+    if (wheelHovering) {
+      return;
+    }
+    state.index = moveLens(isHoriz ? touch.clientX : touch.clientY, { touch: true });
+
+    // A finger that scrolls the page moves across the row: only one that follows it chooses
+    const alongX = Math.abs(touch.clientX - state.startX);
+    const alongY = Math.abs(touch.clientY - state.startY);
+    if (!isStart && (isHoriz ? alongX >= alongY : alongY >= alongX)) {
+      state.moved = true;
+      if (autoSelectOnHover && state.index >= 0) {
+        selectValue(items[state.index].value);
+      }
+    }
+  };
+
+  const handleTouchEnd = () => {
+    const state = touchRef.current;
+    state.time = Date.now();
+    if (autoSelectOnHover && !state.moved && state.index >= 0) {
+      selectValue(items[state.index].value);
+    }
+    closeLens();
+  };
+
+  const handleTouchCancel = () => {
+    Object.assign(touchRef.current, { time: Date.now(), index: -1 });
+    closeLens();
+  };
+
+  const handleClick = (event: React.MouseEvent) => {
+    if (selectionMode !== 'click') {
+      return;
+    }
+    // The row moved under the finger, so what is there now may not be the item it touched
+    const index = isAfterTouch()
+      ? touchRef.current.index
+      : itemRefs.current.findIndex((node) => node?.contains(event.target as Node));
+    if (items[index]) {
+      selectValue(items[index].value);
+    }
+  };
+
+  /** Selects the item at an index, inside the row or around it, and returns the index it chose. */
   const navigateTo = useCallback(
     (index: number) => {
-      let target = index;
-      if (loop) {
-        target = ((index % items.length) + items.length) % items.length;
-      } else {
-        target = Math.max(0, Math.min(items.length - 1, index));
-      }
+      const target = loop
+        ? ((index % items.length) + items.length) % items.length
+        : Math.max(0, Math.min(items.length - 1, index));
       if (items[target]) {
-        handleChange(items[target].value);
+        selectValue(items[target].value);
       }
+      return target;
     },
-    [items, loop, handleChange]
+    [items, loop, selectValue]
   );
 
-  const handleKeyDown = useCallback(
-    (e: React.KeyboardEvent) => {
-      const isHoriz = orientation === 'horizontal';
-      const prevKey = isHoriz ? 'ArrowLeft' : 'ArrowUp';
-      const nextKey = isHoriz ? 'ArrowRight' : 'ArrowDown';
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    onKeyDown?.(event);
+    if (event.defaultPrevented) {
+      return;
+    }
 
-      if (e.key === prevKey) {
-        e.preventDefault();
-        navigateTo(activeIndex - 1);
-      } else if (e.key === nextKey) {
-        e.preventDefault();
-        navigateTo(activeIndex + 1);
-      } else if (e.key === 'Home') {
-        e.preventDefault();
-        navigateTo(0);
-      } else if (e.key === 'End') {
-        e.preventDefault();
-        navigateTo(items.length - 1);
-      } else {
-        return;
-      }
+    const targets: Record<string, number> = {
+      [isHoriz ? 'ArrowLeft' : 'ArrowUp']: activeIndex - 1,
+      [isHoriz ? 'ArrowRight' : 'ArrowDown']: activeIndex + 1,
+      Home: 0,
+      End: items.length - 1,
+    };
+    if (event.key in targets) {
+      event.preventDefault();
+      navigateTo(targets[event.key]);
       setKeyboardFocus(true);
-    },
-    [orientation, activeIndex, navigateTo, items.length]
-  );
+    }
+  };
 
   // Wheel navigation — same pattern as DepthSelect: simple deltaY + cooldown
   const navigateToRef = useRef(navigateTo);
   const activeIndexRef = useRef(activeIndex);
   const computeFactorsRef = useRef(computeIndexBasedFactors);
-  const setPointerFactorsRef = useRef(setPointerFactors);
   navigateToRef.current = navigateTo;
   activeIndexRef.current = activeIndex;
   computeFactorsRef.current = computeIndexBasedFactors;
-  setPointerFactorsRef.current = setPointerFactors;
 
   useEffect(() => {
     const node = rootRef.current;
@@ -605,10 +674,8 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
         return;
       }
       cooldown = true;
-      const idx = activeIndexRef.current;
-      const nextIdx = event.deltaY > 0 ? idx + 1 : idx - 1;
-      navigateToRef.current(nextIdx);
-      setPointerFactorsRef.current(computeFactorsRef.current(nextIdx));
+      const index = navigateToRef.current(activeIndexRef.current + (event.deltaY > 0 ? 1 : -1));
+      setPointerFactors(computeFactorsRef.current(index));
       setTimeout(() => {
         cooldown = false;
       }, duration);
@@ -619,6 +686,12 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
       node.removeEventListener('wheel', handleWheel);
     };
   }, [withWheel, transitionDuration]);
+
+  useIsomorphicEffect(() => {
+    if (rootRef.current && transitionDuration) {
+      startPendingTransitions(rootRef.current);
+    }
+  }, [scaleFactors, transitionDuration]);
 
   const getContentStyle = useCallback(
     (index: number): React.CSSProperties => {
@@ -667,12 +740,13 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
       activeValue: _value,
       orientation: orientation ?? 'horizontal',
       scaleFactors,
+      rooms,
       isHovering,
       isPillMode,
       trackRef: internalTrackRef,
       itemRefs,
     }),
-    [getStyles, items, _value, orientation, scaleFactors, isHovering, isPillMode, itemRefs]
+    [getStyles, items, _value, orientation, scaleFactors, rooms, isHovering, isPillMode, itemRefs]
   );
 
   return (
@@ -690,13 +764,19 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
         {...others}
         mod={[{ orientation }, mod]}
         data-variant={variant}
-        role="listbox"
-        aria-label={ariaLabel}
+        role={role ?? 'listbox'}
+        aria-label={ariaLabelAttribute ?? ariaLabel}
         aria-orientation={orientation}
         aria-activedescendant={activeIndex >= 0 ? getOptionId(activeIndex) : undefined}
-        tabIndex={0}
-        onFocus={(event) => setKeyboardFocus(event.currentTarget.matches(':focus-visible'))}
-        onBlur={() => setKeyboardFocus(false)}
+        tabIndex={tabIndex ?? 0}
+        onFocus={(event) => {
+          onFocus?.(event);
+          setKeyboardFocus(isFocusVisible(event.currentTarget));
+        }}
+        onBlur={(event) => {
+          onBlur?.(event);
+          setKeyboardFocus(false);
+        }}
         onKeyDown={handleKeyDown}
       >
         <Box
@@ -704,23 +784,25 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
           {...getStyles('track')}
           mod={{ orientation }}
           onMouseMove={handleMouseMove}
-          onMouseLeave={handleMouseLeave}
-          onTouchMove={handleTouchMove}
-          onTouchEnd={handleMouseLeave}
+          onMouseLeave={closeLens}
+          onTouchStart={handleTouch}
+          onTouchMove={handleTouch}
+          onTouchEnd={handleTouchEnd}
+          onTouchCancel={handleTouchCancel}
+          onClick={handleClick}
         >
           {items.map((item: LensSelectItem, index: number) => {
             const isActive = item.value === _value;
             const factor = scaleFactors[index] ?? 0;
-            const mag = magnification ?? 2;
-            const extraSpace =
-              expandOnHover && withScale ? (mag - 1) * factor * itemSizePx * 0.5 : 0;
-            const isHoriz = orientation === 'horizontal';
+            // In the size of the current breakpoint, with no need to know it here
+            const room = `calc(var(--ls-item-size, 24px) * ${rooms[index]})`;
             const itemStyle: React.CSSProperties =
-              extraSpace > 0
+              rooms[index] > 0
                 ? isHoriz
-                  ? { marginLeft: extraSpace, marginRight: extraSpace }
-                  : { marginTop: extraSpace, marginBottom: extraSpace }
+                  ? { marginLeft: room, marginRight: room }
+                  : { marginTop: room, marginBottom: room }
                 : {};
+            const isPill = item.view == null && !renderItem;
 
             return (
               // The options are intentionally not focusable: this is the `aria-activedescendant`
@@ -737,11 +819,11 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
                 style={itemStyle}
                 id={getOptionId(index)}
                 role="option"
+                aria-label={isPill ? String(item.value) : undefined}
                 aria-selected={isActive}
                 data-active={isActive || undefined}
-                data-pill={item.view == null && !renderItem ? true : undefined}
+                data-pill={isPill || undefined}
                 data-index={index}
-                onClick={selectionMode === 'click' ? () => handleChange(item.value) : undefined}
               >
                 <Box {...getStyles('itemContent')} style={getContentStyle(index)}>
                   {renderItem

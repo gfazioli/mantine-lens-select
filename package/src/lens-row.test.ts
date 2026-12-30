@@ -1,0 +1,151 @@
+import {
+  computeLensFactor,
+  lensOver,
+  lensUnder,
+  probeLensRow,
+  readLensRow,
+  type LensRow,
+} from './lens-row';
+
+const row = (shift: number, count = 9): LensRow => ({
+  sizes: Array(count).fill(36),
+  centers: Array.from({ length: count }, (_, i) => 18 + i * 40),
+  shifts: Array(count).fill(shift),
+  range: 108,
+  room: 27,
+});
+
+/** Where the items are once their room is open. */
+function open({ centers, shifts, room }: LensRow, factors: number[]) {
+  const grown = factors.reduce((sum, factor) => sum + 2 * room * factor, 0);
+  let before = 0;
+  return centers.map((center, i) => {
+    const position = center + before + room * factors[i] - shifts[i] * grown;
+    before += 2 * room * factors[i];
+    return position;
+  });
+}
+
+const spread = (count = 9): LensRow => ({
+  ...row(0, count),
+  centers: Array.from({ length: count }, (_, i) => 18 + i * 90),
+  shifts: Array.from({ length: count }, (_, i) => i / (count - 1)),
+});
+
+describe('lensUnder', () => {
+  // This is what makes the first pointer event give the same sizes as every other one there
+  it.each([
+    ['at the start of the page', row(0)],
+    ['centered', row(0.5)],
+    ['at the end of the page', row(1)],
+    ['spread over a fixed width', spread()],
+  ])('gives the sizes the open row gives again, %s', (_, closed) => {
+    for (let pointer = 0; pointer <= closed.centers[8]; pointer += 7) {
+      const factors = lensUnder(closed, pointer);
+      const again = open(closed, factors).map((center) =>
+        computeLensFactor(Math.abs(center - pointer), closed.range)
+      );
+      again.forEach((factor, i) => expect(factor).toBeCloseTo(factors[i], 1));
+    }
+  });
+
+  it('settles with a short reach and a strong magnification too', () => {
+    const closed = { ...row(0.5), range: 36, room: 54 };
+    const factors = lensUnder(closed, 137);
+    const again = open(closed, factors).map((center) =>
+      computeLensFactor(Math.abs(center - 137), closed.range)
+    );
+    again.forEach((factor, i) => expect(factor).toBeCloseTo(factors[i], 3));
+  });
+
+  it('is the plain distance from the pointer when no room opens', () => {
+    const closed = { ...row(0.5), room: 0 };
+    lensUnder(closed, 100).forEach((factor, i) =>
+      expect(factor).toBeCloseTo(computeLensFactor(Math.abs(closed.centers[i] - 100), 108), 4)
+    );
+  });
+
+  it('handles an empty row and a pointer far from it', () => {
+    expect(lensUnder({ ...row(0), sizes: [], centers: [], shifts: [] }, 10)).toEqual([]);
+    expect(lensUnder(row(0.5), 5000)).toEqual(Array(9).fill(0));
+    expect(lensUnder(row(0.5), -5000)).toEqual(Array(9).fill(0));
+  });
+});
+
+describe('lensOver', () => {
+  it('enlarges the item at that point, wherever the row moves it', () => {
+    [0, 0.5, 1].forEach((shift) =>
+      row(shift).centers.forEach((center, i) => {
+        const factors = lensOver(row(shift), center);
+        expect(factors[i]).toBeCloseTo(1, 4);
+        expect(Math.max(...factors.filter((_, other) => other !== i))).toBeLessThan(0.5);
+      })
+    );
+  });
+});
+
+describe('reading the row', () => {
+  /** A centered row of 60px items 4px apart, with `margins` open, in a page that knows `4rem`. */
+  function fakeRow(margins: number[], { direction = 1, itemSize = '64px' } = {}) {
+    const style: Record<string, string> = {};
+    const added = () => (style.paddingInlineEnd ? parseFloat(itemSize) : 0);
+    const content = () => margins.reduce((sum, margin) => sum + 60 + 2 * margin, 4 * 2);
+    const left = () => 500 - (content() + added()) / 2;
+    const rect = (start: number, width: number) => ({
+      left: direction > 0 ? start : 1000 - start - width,
+      top: 0,
+      width,
+      height: 60,
+    });
+    const items = margins.map((margin, i) => ({
+      margin,
+      getBoundingClientRect: () => {
+        const before = margins.slice(0, i).reduce((sum, m) => sum + 64 + 2 * m, 0);
+        return rect(left() + before + margin, 60);
+      },
+    }));
+    const track = {
+      style,
+      get offsetWidth() {
+        return content() + added();
+      },
+      getBoundingClientRect: () => rect(left(), content() + added()),
+    };
+    jest.spyOn(window, 'getComputedStyle').mockImplementation(
+      (node) =>
+        ({
+          marginLeft: `${(node as unknown as { margin: number }).margin}px`,
+          paddingInlineEnd: `${added()}px`,
+        }) as CSSStyleDeclaration
+    );
+    return { track, items, vertical: false } as unknown as Parameters<typeof probeLensRow>[0];
+  }
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it('finds the size in px and how the row grows, and leaves no trace', () => {
+    const elements = fakeRow([0, 0, 0]);
+    const probe = probeLensRow(elements, 24);
+    expect(probe.itemSize).toBe(64);
+    probe.shifts.forEach((shift) => expect(shift).toBeCloseTo(0.5));
+    expect(elements.track.style.paddingInlineEnd).toBeFalsy();
+  });
+
+  it('uses the given size where the browser cannot tell', () => {
+    expect(probeLensRow(fakeRow([0, 0, 0], { itemSize: '' }), 24).itemSize).toBe(24);
+  });
+
+  it.each([1, -1])('reads the closed row in the middle of a transition, direction %s', (way) => {
+    const options = { lensRange: 3, room: 0.75 };
+    const read = (margins: number[]) => {
+      const elements = fakeRow(margins, { direction: way });
+      return readLensRow(elements, probeLensRow(elements, 24), options);
+    };
+    const closed = read([0, 0, 0]);
+    const moving = read([3.5, 21, 8.25]);
+    expect(closed.direction).toBe(way);
+    expect(closed.row.range).toBe(192);
+    expect(closed.row.room).toBe(48);
+    closed.row.centers.forEach((center, i) => expect(moving.row.centers[i]).toBeCloseTo(center));
+  });
+});
