@@ -290,7 +290,7 @@ export function CountWithRange() {
   return (
     <Stack>
       <Text size="sm">Selected: {String(value)}</Text>
-      <LensSelect count={20} min={0} max={100} value={value} onChange={setValue} withIndicator />
+      <LensSelect count={21} min={0} max={100} value={value} onChange={setValue} withIndicator />
     </Stack>
   );
 }
