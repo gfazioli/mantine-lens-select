@@ -19,13 +19,13 @@ import {
 import { clamp, useIsomorphicEffect, useMergedRef, useUncontrolled } from '@mantine/hooks';
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
+  closestItem,
   computeLensFactor,
   lensOver,
   lensUnder,
   probeLensRow,
   readLensRow,
   readRooms,
-  roomStyle,
   startPendingTransitions,
   type LensProbe,
 } from './lens-row';
@@ -492,13 +492,24 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
     largest: number;
   } | null>(null);
 
+  const touchRef = useRef({
+    time: -Infinity,
+    index: -1,
+    startX: 0,
+    startY: 0,
+    moved: false,
+    // From where the finger is to the same place of the closed row
+    offset: 0,
+  });
+
   /**
    * Opens the lens at a position in the window. A mouse stays still while the row moves under it, so
-   * the lens is on what ends up there; a finger enlarges the item it touched.
+   * the lens is on what ends up there; a finger enlarges the item it touched, also while the row
+   * closes after the touch before.
    * Returns the index of the item the lens is on, -1 when it reaches none.
    */
   const moveLens = useCallback(
-    (position: number, { touch }: { touch: boolean }): number => {
+    (position: number, from: 'mouse' | 'touchstart' | 'touchmove'): number => {
       const track = internalTrackRef.current;
       const nodes = items.map((_item: LensSelectItem, i: number) => itemRefs.current[i]);
       if (!track || nodes.length === 0 || nodes.some((node) => !node)) {
@@ -515,11 +526,15 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
         lens = { probe: probeLensRow(elements, fallbackSize), size, at: NaN, largest: -1 };
         lensRef.current = lens;
       }
-      const { row, direction } = readLensRow(elements, lens.probe, {
+      const { row, direction, moved } = readLensRow(elements, lens.probe, {
         lensRange: range,
         room: maxRoom,
       });
-      const pointer = position * direction;
+      if (from === 'touchstart') {
+        touchRef.current.offset = moved[closestItem(elements.items, position, !isHoriz)];
+      }
+      const touch = from !== 'mouse';
+      const pointer = position * direction - (touch ? touchRef.current.offset : 0);
 
       // While the row opens the browser repeats the last mouse event, and reading a moving row is
       // exact to a fraction of a pixel only: the same place must not start the transition again.
@@ -548,7 +563,6 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
     setIsHovering(false);
   }, [closed]);
 
-  const touchRef = useRef({ time: -Infinity, index: -1, startX: 0, startY: 0, moved: false });
   const isAfterTouch = () => Date.now() - touchRef.current.time < TOUCH_MOUSE_DELAY;
 
   const handleMouseMove = (event: React.MouseEvent) => {
@@ -559,7 +573,7 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
       setIsHovering(true);
       return;
     }
-    const index = moveLens(isHoriz ? event.clientX : event.clientY, { touch: false });
+    const index = moveLens(isHoriz ? event.clientX : event.clientY, 'mouse');
     if (autoSelectOnHover && index >= 0) {
       selectValue(items[index].value);
     }
@@ -579,7 +593,10 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
     if (wheelHovering) {
       return;
     }
-    state.index = moveLens(isHoriz ? touch.clientX : touch.clientY, { touch: true });
+    state.index = moveLens(
+      isHoriz ? touch.clientX : touch.clientY,
+      isStart ? 'touchstart' : 'touchmove'
+    );
 
     // A finger that scrolls the page moves across the row: only one that follows it chooses
     const alongX = Math.abs(touch.clientX - state.startX);
@@ -816,7 +833,11 @@ export const LensSelect = factory<LensSelectFactory>((_props) => {
                 ref={(el: HTMLDivElement | null) => {
                   itemRefs.current[index] = el;
                 }}
-                {...getStyles('item', { style: roomStyle(rooms[index], !isHoriz) })}
+                {...getStyles('item', {
+                  // In the module and not in `getStyles`, so the room opens with `unstyled` too
+                  className: rooms[index] > 0 ? classes.room : undefined,
+                  style: rooms[index] > 0 ? { '--ls-room': rooms[index] } : undefined,
+                })}
                 id={getOptionId(index)}
                 role="option"
                 aria-label={isPill ? String(item.value) : undefined}

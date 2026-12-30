@@ -80,11 +80,12 @@ export const LensSelectIndicator = factory<LensSelectIndicatorFactory>((_props) 
     }
     setIsRtl(getComputedStyle(root).direction === 'rtl');
     const next = readAnchor({ root, track, item, vertical: isVertical }, nodes, expands);
-    // A moving row is read to a fraction of a pixel: a new value would start the transition again
+    // A moving row is read to a fraction of a pixel: a new value would start the transition again.
+    // Written so that `NaN` keeps the current one, or measuring after a render would never end.
     setAnchor((current) =>
-      Math.abs(current.offset - next.offset) < 0.5 && Math.abs(current.shift - next.shift) < 0.01
-        ? current
-        : next
+      Math.abs(current.offset - next.offset) >= 0.5 || Math.abs(current.shift - next.shift) >= 0.01
+        ? next
+        : current
     );
   }, [activeIndex, isVertical, expands, items, trackRef, itemRefs]);
 
@@ -110,8 +111,11 @@ export const LensSelectIndicator = factory<LensSelectIndicatorFactory>((_props) 
     const side = isVertical ? 'margin-top' : 'margin-left';
     const handleEnd = (event: TransitionEvent) => event.propertyName === side && measure();
     track.addEventListener('transitionend', handleEnd);
+    // A gap that changes at a breakpoint moves the items of a row that keeps its size
+    window.addEventListener('resize', measure);
     return () => {
       observer.disconnect();
+      window.removeEventListener('resize', measure);
       track.removeEventListener('transitionend', handleEnd);
     };
   }, [measure, isVertical, trackRef]);

@@ -177,30 +177,37 @@ function readAxis({ items, vertical }: LensRowElements) {
   return { sizes, centers: centers.map((center) => center * direction), direction };
 }
 
-/** How much a transform on an ancestor scales the row. */
+/** How much a transform on an ancestor scales the row, `1` when it scales it to nothing. */
 function readScale({ track, vertical }: Pick<LensRowElements, 'track' | 'vertical'>) {
   const rect = track.getBoundingClientRect();
   const scale = vertical ? rect.height / track.offsetHeight : rect.width / track.offsetWidth;
-  return Number.isFinite(scale) && Math.abs(scale - 1) > 0.01 ? scale : 1;
+  return scale > 0 && Number.isFinite(scale) && Math.abs(scale - 1) > 0.01 ? scale : 1;
 }
 
 /**
  * Makes the row longer by one item, reads it and puts it back before the browser paints. The room
- * goes in the padding because the items' margins may be in the middle of a transition.
+ * goes in the padding because the items' margins may be in the middle of a transition, and in a
+ * logical side of it because taking that away leaves a `padding` of the caller as it was.
  * Returns the size of an item, `0` where the browser cannot tell, and how far back each position went.
  */
 function growByOne(
   { track, vertical }: Pick<LensRowElements, 'track' | 'vertical'>,
   readPositions: () => number[]
 ) {
-  const side = vertical ? 'paddingBottom' : 'paddingInlineEnd';
+  const side = vertical ? 'paddingBlockEnd' : 'paddingInlineEnd';
   const before = readPositions();
   const inline = track.style[side];
+  // The track of the caller may have a transition on every property
+  const { transition } = track.style;
+  track.style.setProperty('transition', 'none', 'important');
   const padding = parseFloat(getComputedStyle(track)[side]) || 0;
   track.style[side] = `calc(${padding}px + var(--ls-item-size, 24px))`;
   const itemSize = Math.max(0, parseFloat(getComputedStyle(track)[side]) - padding || 0);
   const after = readPositions();
   track.style[side] = inline;
+  // Read again, so the padding is back before the transition is
+  track.getBoundingClientRect();
+  track.style.transition = transition;
   return { itemSize, wentBack: before.map((position, i) => position - after[i]) };
 }
 
@@ -211,7 +218,10 @@ export function probeLensRow(elements: LensRowElements, fallbackSize: number): L
   return { itemSize: size, shifts: wentBack.map((distance) => distance / growth) };
 }
 
-/** Reads the row as it is with no room open, at any moment of a transition. */
+/**
+ * Reads the row as it is with no room open, at any moment of a transition. `moved` is how far each
+ * item is from there on the screen, where a row still has some room open.
+ */
 export function readLensRow(
   elements: LensRowElements,
   { itemSize, shifts }: LensProbe,
@@ -219,6 +229,7 @@ export function readLensRow(
 ) {
   const { sizes, centers, direction } = readAxis(elements);
   const scale = readScale(elements);
+  const painted = [...centers];
   if (room > 0) {
     const margins = readRooms(elements.items, elements.vertical).map((margin) => margin * scale);
     const grown = margins.reduce((sum, margin) => sum + 2 * margin, 0);
@@ -235,21 +246,17 @@ export function readLensRow(
     range: lensRange * itemSize * scale,
     room: room * itemSize * scale,
   };
-  return { row, direction };
+  return { row, direction, moved: painted.map((center, i) => center - centers[i]) };
 }
 
-/** The room to give an item, on top of the margins it has from the caller. */
-export function roomStyle(room: number, vertical: boolean) {
-  if (room === 0) {
-    return {};
-  }
-  const [before, after] = ['before', 'after'].map(
-    (side) => `calc(var(--ls-margin-${side}, 0px) + var(--ls-item-size, 24px) * ${room})`
-  );
-  const margins = vertical
-    ? { marginTop: before, marginBottom: after }
-    : { marginLeft: before, marginRight: after };
-  return { '--ls-room': room, ...margins };
+/** The item a finger lands on: the closest one as it is painted, enlarged or not. */
+export function closestItem(items: HTMLElement[], position: number, vertical: boolean) {
+  const distances = items.map((item) => {
+    const rect = (item.firstElementChild ?? item).getBoundingClientRect();
+    const [start, end] = vertical ? [rect.top, rect.bottom] : [rect.left, rect.right];
+    return Math.max(start - position, position - end);
+  });
+  return distances.indexOf(Math.min(...distances));
 }
 
 function isMarginMoving(item: HTMLElement) {
@@ -302,11 +309,12 @@ function readCenter({ root, track, item, vertical }: IndicatorElements) {
 
   const rootRect = root.getBoundingClientRect();
   const rect = item.getBoundingClientRect();
-  if (rect.width === 0 && item.offsetWidth > 0) {
+  const size = vertical ? rect.height : rect.width;
+  if (size === 0) {
     // Scaled to nothing, as in a popover about to open: only the layout tells, to a whole pixel
     const start = vertical ? track.offsetTop + item.offsetTop : track.offsetLeft + item.offsetLeft;
-    const size = vertical ? item.offsetHeight : item.offsetWidth;
-    return (rtl ? root.clientWidth - start - size : start) + size / 2 - padding;
+    const layoutSize = vertical ? item.offsetHeight : item.offsetWidth;
+    return (rtl ? root.clientWidth - start - layoutSize : start) + layoutSize / 2 - padding;
   }
   const border = parseFloat(style[`border${side}Width`]) || 0;
   const start = vertical
@@ -314,7 +322,6 @@ function readCenter({ root, track, item, vertical }: IndicatorElements) {
     : rtl
       ? rootRect.right - rect.right
       : rect.left - rootRect.left;
-  const size = vertical ? rect.height : rect.width;
   return (start + size / 2) / readScale({ track, vertical }) - border - padding;
 }
 

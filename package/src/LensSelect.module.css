@@ -66,6 +66,29 @@
   }
 }
 
+/*
+ * The room on each side of an item, on top of the margins it has from the caller, which are noted
+ * in --ls-margin-before and --ls-margin-after. Important because those can be inline: writing the
+ * room inline too, and taking it away, would take away a `margin` written as a shorthand.
+ */
+[data-orientation='horizontal'] > .room {
+  margin-left: calc(
+    var(--ls-margin-before, 0px) + var(--ls-item-size, 24px) * var(--ls-room)
+  ) !important;
+  margin-right: calc(
+    var(--ls-margin-after, 0px) + var(--ls-item-size, 24px) * var(--ls-room)
+  ) !important;
+}
+
+[data-orientation='vertical'] > .room {
+  margin-top: calc(
+    var(--ls-margin-before, 0px) + var(--ls-item-size, 24px) * var(--ls-room)
+  ) !important;
+  margin-bottom: calc(
+    var(--ls-margin-after, 0px) + var(--ls-item-size, 24px) * var(--ls-room)
+  ) !important;
+}
+
 .itemContent {
   display: flex;
   align-items: center;

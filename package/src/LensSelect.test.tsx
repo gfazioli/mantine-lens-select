@@ -12,11 +12,8 @@ const TEST_DATA: LensSelectItem[] = [
   { value: 'item-5', view: <div>Item 5</div> },
 ];
 
-/** The left margins written since the call, as jsdom drops a `calc` that holds a variable. */
-function recordMargins() {
-  const setter = jest.spyOn(CSSStyleDeclaration.prototype, 'marginLeft', 'set');
-  return () => setter.mock.calls.map(([value]) => value).filter(Boolean);
-}
+const roomOf = (item: HTMLElement) =>
+  item.classList.contains('room') ? item.style.getPropertyValue('--ls-room') : '';
 
 describe('LensSelect', () => {
   afterEach(() => jest.restoreAllMocks());
@@ -167,12 +164,9 @@ describe('LensSelect', () => {
     const options = getAllByRole('option');
     const scale = (i: number) => (options[i].firstElementChild as HTMLElement).style.transform;
 
-    const margins = recordMargins();
     await user.tab();
     expect(scale(0)).toBe('scale(2.5)');
-    expect(margins()[0]).toBe(
-      'calc(var(--ls-margin-before, 0px) + var(--ls-item-size, 24px) * 0.75)'
-    );
+    expect(roomOf(options[0])).toBe('0.75');
     await user.keyboard('{ArrowRight}');
     expect(scale(1)).toBe('scale(2.5)');
     expect(scale(0)).toBe(scale(2));
@@ -664,8 +658,8 @@ describe('LensSelect', () => {
 
   // Room between the items
 
-  it('opens the room in the size of the current breakpoint', () => {
-    const { getByRole } = render(
+  it('opens the room as a share of the size of the current breakpoint', () => {
+    const { getByRole, getAllByRole } = render(
       <LensSelect
         data={TEST_DATA}
         itemSize={{ base: 20, sm: '4rem' }}
@@ -673,24 +667,30 @@ describe('LensSelect', () => {
         expandOnHover
       />
     );
-    const margins = recordMargins();
     fireEvent.keyDown(getByRole('listbox'), { key: 'ArrowRight' });
-    expect(margins()).toContain(
-      'calc(var(--ls-margin-before, 0px) + var(--ls-item-size, 24px) * 1)'
-    );
+    expect(roomOf(getAllByRole('option')[1])).toBe('1');
   });
 
   it('adds the room to the margins the caller gives the items', () => {
     const { getByRole, getAllByRole } = render(
-      <LensSelect data={TEST_DATA} expandOnHover styles={{ item: { marginLeft: 8 } }} />
+      <LensSelect data={TEST_DATA} expandOnHover styles={{ item: { margin: '0 8px' } }} />
     );
     const item = getAllByRole('option')[0];
-    expect(item.style.marginLeft).toBe('8px');
     expect(item.style.getPropertyValue('--ls-margin-before')).toBe('8px');
     fireEvent.keyDown(getByRole('listbox'), { key: 'Home' });
-    expect(item.style.getPropertyValue('--ls-room')).toBe('0.5');
+    expect(roomOf(item)).toBe('0.5');
+    expect(item.style.margin).toBe('0px 8px');
     fireEvent.blur(getByRole('listbox'));
-    expect(item.style.marginLeft).toBe('8px');
+    expect(roomOf(item)).toBe('');
+    expect(item.style.margin).toBe('0px 8px');
+  });
+
+  it('opens the room with unstyled too', () => {
+    const { getByRole, getAllByRole } = render(
+      <LensSelect data={TEST_DATA} expandOnHover unstyled />
+    );
+    fireEvent.keyDown(getByRole('listbox'), { key: 'Home' });
+    expect(roomOf(getAllByRole('option')[0])).toBe('0.5');
   });
 
   it('takes styles for every part, and a className for the indicator', () => {
